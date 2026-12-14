@@ -82,6 +82,10 @@ bst export -f examples/prajnaparamita_hrdaya.md -o out/心经梵汉对勘示例.
 python -m unittest discover -s tests -v
 ```
 
+## 缘起与致谢
+
+本工具源自梵文佛典写本、校订本与古典汉译经轨的日常独立译勘研究实务。名相书证均据中华电子佛典协会（CBETA）《大正新修大藏经》文本逐条核验；在梵语音韵边界推演、多文种偈颂测律及跨平台回归测试的研发打磨过程中，OpenAI 模型与 Codex 提供了重要工程助力。谨将此实务工具链无偿开源回馈梵语文献学与佛学研究社群，并持续扩充语料与长期维护。
+
 ## 引用与许可
 
 学术引用信息见 [CITATION.cff](./CITATION.cff)。本项目采用 [MIT License](./LICENSE) 许可协议开源。

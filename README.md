@@ -123,6 +123,10 @@ Generated `.docx` and `.html` documents reference standard scholarly fonts witho
 python -m unittest discover -s tests -v
 ```
 
+## Origin & Acknowledgments
+
+This toolkit grew out of daily independent research on Sanskrit Buddhist manuscripts, critical editions, and classical Chinese scriptural translations. Canonical Chinese terminology attestations are verified against the Taishō Shinshū Daizōkyō digital corpus maintained by the Chinese Buddhist Electronic Text Association (CBETA). Throughout the research and engineering workflow, OpenAI models and Codex provided substantial assistance in refining Sanskrit phonological edge cases, multi-script prosody verification, and cross-platform regression testing; encouraged by open-source community initiatives, this working philological toolchain has been packaged and released as a free public resource for Buddhist studies and Sanskrit scholars worldwide, with ongoing maintenance and corpus expansion.
+
 ## Citation & License
 
 Citation metadata is provided in [CITATION.cff](./CITATION.cff). Released under the [MIT License](./LICENSE).
