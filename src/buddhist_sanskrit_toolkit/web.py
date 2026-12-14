@@ -383,7 +383,7 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
   <section id="tab-translit" class="panel active">
     <div class="preset-bar">
       <span class="iast-bar-lbl">常用真言一键试手：</span>
-      <button type="button" class="preset-btn" onclick="loadMantraPreset('avira')">胎藏界五字真言</button>
+      <button type="button" class="preset-btn" onclick="loadMantraPreset('avira')">毘卢遮那五字真言</button>
       <button type="button" class="preset-btn" onclick="loadMantraPreset('light')">光明真言</button>
       <button type="button" class="preset-btn" onclick="loadMantraPreset('mani')">六字大明</button>
       <button type="button" class="preset-btn" onclick="loadMantraPreset('hrdaya')">心经真言</button>

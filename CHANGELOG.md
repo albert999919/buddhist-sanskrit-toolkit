@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.3] - 2026-12-14
+
+### Fixed
+- **Web Workbench (`web.py`)**: Enforced exclusive localhost port binding on Windows (`SO_EXCLUSIVEADDRUSE` with `allow_reuse_address = False`) so launching `start_web_workbench.bat` or `bst web` twice on an occupied port exits cleanly with a bilingual guidance message instead of silently sharing the socket.
+- **Preset & Metadata (`web.py`, `CITATION.cff`)**: Aligned the five-syllable mantra quick-preset label with Tang canonical scripture terminology (`毘卢遮那五字真言`, *T18n0861*) and fixed YAML key syntax in `CITATION.cff`.
+
 ## [0.1.2] - 2026-12-14
 
 ### Added
