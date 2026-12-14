@@ -6,7 +6,9 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import socket
 import tempfile
 import webbrowser
 
@@ -929,10 +931,27 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Internal processing error."}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
+class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """Prevent silent dual-process port sharing on Windows (SO_EXCLUSIVEADDRUSE)."""
+
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve_workbench(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
     """Start the local offline web workbench."""
-    server = ThreadingHTTPServer((host, port), WorkbenchHandler)
     url = f"http://{host}:{port}/"
+    try:
+        server = _ExclusiveThreadingHTTPServer((host, port), WorkbenchHandler)
+    except OSError as exc:
+        raise OSError(
+            f"端口 {port} 已被占用（可能已有梵典津梁工作台黑色窗口正在运行；若刚升级版本，请先关闭旧黑色窗口再启动 / "
+            f"Port {port} is already in use: {exc}）"
+        ) from exc
     print(f"梵典津梁 (Buddhist Sanskrit Toolkit) Web Workbench running at: {url}")
     print("Press Ctrl+C to stop.")
     if open_browser:

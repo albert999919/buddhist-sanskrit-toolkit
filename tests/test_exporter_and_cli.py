@@ -9,7 +9,7 @@ import zipfile
 
 from buddhist_sanskrit_toolkit.cli import main
 from buddhist_sanskrit_toolkit.exporter import export_docx, export_html, parse_collation_text
-from buddhist_sanskrit_toolkit.web import ThreadingHTTPServer, WorkbenchHandler, _parse_bool
+from buddhist_sanskrit_toolkit.web import WorkbenchHandler, _ExclusiveThreadingHTTPServer, _parse_bool
 
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -106,7 +106,7 @@ class TestExporterWebAndCLI(unittest.TestCase):
         self.assertFalse(_parse_bool("false", True))
         self.assertTrue(_parse_bool("true", False))
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), WorkbenchHandler)
+        server = _ExclusiveThreadingHTTPServer(("127.0.0.1", 0), WorkbenchHandler)
         port = server.server_address[1]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -164,6 +164,9 @@ class TestExporterWebAndCLI(unittest.TestCase):
             resp4.read()
             self.assertEqual(resp4.status, 403)
             conn4.close()
+
+            # Second instance binding to the exact same port must fail cleanly rather than silently sharing
+            self.assertEqual(main(["web", "--port", str(port), "--no-browser"]), 2)
         finally:
             server.shutdown()
             server.server_close()
