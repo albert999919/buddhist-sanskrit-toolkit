@@ -83,6 +83,26 @@ class TestTransliteration(unittest.TestCase):
         iast = convert_script("ॐ नमः शिवाय ॥ १०८ ॥", "devanagari", "iast")
         self.assertEqual(iast, "oṃ namaḥ śivāya || 108 ||")
 
+    def test_siddham_nfd_vowels_avagraha_triangle_and_sign_newline(self) -> None:
+        # P1-02: Unicode NFD Siddham two-part vowels (o = e+aa, au = ai+aa)
+        light_mantra = "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||"
+        sidd_nfc = convert_script(light_mantra, "iast", "siddham")
+        sidd_nfd = unicodedata.normalize("NFD", sidd_nfc)
+        self.assertEqual(convert_script(sidd_nfd, "siddham", "iast"), light_mantra)
+        self.assertEqual(
+            convert_script(unicodedata.normalize("NFD", convert_script("ko kau namo", "iast", "siddham")), "siddham", "iast"),
+            "ko kau namo",
+        )
+
+        # P1-03: Devanagari -> Siddham -> Devanagari avagraha preservation
+        deva_av = "ऽहम् सो ऽहम् इति को ऽपि"
+        via_sidd = convert_script(convert_script(deva_av, "devanagari", "siddham"), "siddham", "devanagari")
+        self.assertEqual(via_sidd, deva_av)
+
+        # P2: Stripping Siddham invocation sign must preserve trailing blank lines
+        sidd_with_blank = f"{SIDDHAM_SIGN_INVOCATION} \n\n{convert_script('namo', 'iast', 'siddham')}"
+        self.assertEqual(convert_script(sidd_with_blank, "siddham", "iast", strip_siddham_sign=True), "\n\nnamo")
+
 
 if __name__ == "__main__":
     unittest.main()

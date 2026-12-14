@@ -38,6 +38,15 @@ class TestChandasMeter(unittest.TestCase):
 
         diacritic_num = self.VAJRACCHEDIKA_VERSE + " || Śikṣ 12.4 ||"
         self.assertEqual(analyze_verse(diacritic_num).meter_name, "Anuṣṭubh (Śloka)")
+        self.assertEqual(analyze_verse(self.VAJRACCHEDIKA_VERSE + " || 1a || [1a]").meter_name, "Anuṣṭubh (Śloka)")
+
+        # P1-06: Classical even-pāda ra-gaṇa (s2-4 GLG) rejected in strict mode, permitted in BHS mode
+        even_ragana = (
+            "tārakā timiraṃ dīpo |\n"
+            "ka kā ka kā ka kā ka kā ||"
+        )
+        self.assertFalse(analyze_verse(even_ragana, bhs_mode=False).is_valid)
+        self.assertTrue(analyze_verse(even_ragana, bhs_mode=True).is_valid)
 
     def test_all_21_samavrtta_templates_match_gana_specs(self) -> None:
         self.assertEqual(len(SAMAVRTTA_PATTERNS), 21)

@@ -85,9 +85,16 @@ class TestIASTLinter(unittest.TestCase):
         nfd_issue = next(i for i in issues if i.rule_id == "IAST002")
         self.assertGreater(nfd_issue.column, 5)
         self.assertIn("IAST005", {i.rule_id for i in issues})
-        # Line-initial inline triple-backtick span must not swallow subsequent lines as an unclosed fence
+        # Line-initial inline triple-backtick span and nested inner backticks (CommonMark 6.1) + 4-space fence close (4.5)
         inline_triple = "```evaṁ``` iti |\nevaṁ mayā śrutam |"
         self.assertEqual(fix_iast(inline_triple), "```evaṁ``` iti |\nevaṃ mayā śrutam |")
+        nested_inline = "``` test ` evaṁ ` test ``` evaṁ |"
+        self.assertEqual(fix_iast(nested_inline), "``` test ` evaṁ ` test ``` evaṃ |")
+        apparatus = "> 校记原文作 evaṁ，今作 evaṃ。"
+        self.assertEqual(fix_iast(apparatus), apparatus)
+        self.assertEqual(lint_iast(apparatus), [])
+        indented_close = "```\n    ```\nevaṁ |\n```\nevaṁ |"
+        self.assertEqual(fix_iast(indented_close), "```\n    ```\nevaṁ |\n```\nevaṃ |")
 
 
 if __name__ == "__main__":

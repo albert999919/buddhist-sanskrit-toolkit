@@ -15,6 +15,8 @@ import json
 from pathlib import Path
 import re
 
+from .translit import normalize_iso15919_to_iast
+
 REQUIRED_RULE_KEYS = {
     "id",
     "sanskrit_iast",
@@ -310,9 +312,11 @@ def load_terminology(custom_path: str | Path | None = None) -> list[TermRule]:
     rules: list[TermRule] = []
     for item in raw_entries:
         pref = item["preferred_zh"]
-        acc_raw = list(item.get("accepted_zh", [pref]))
+        acc_raw = list(item.get("accepted_zh", []))
         if pref not in acc_raw:
-            acc_raw.insert(0, pref)
+            raise ValueError(
+                f"Rule '{item['id']}' preferred_zh '{pref}' must be explicitly listed in accepted_zh."
+            )
         rules.append(
             TermRule(
                 rule_id=item["id"],
@@ -341,11 +345,11 @@ def _has_cjk(s: str) -> bool:
 
 
 def _has_sanskrit_latin(s: str) -> bool:
-    low = s.lower()
+    low = normalize_iso15919_to_iast(s).lower()
     if any(ch in low for ch in "āīūṛṝḷḹṅñṭḍṇśṣṃḥ"):
         return True
-    stripped = s.strip()
-    if "|" in stripped and not stripped.startswith("|") and re.search(r"[A-Za-z]{2,}", stripped):
+    stripped = low.strip()
+    if "|" in stripped and not stripped.startswith("|") and re.search(r"[a-z]{2,}", stripped):
         return True
     return bool(
         re.search(
@@ -384,7 +388,7 @@ def _line_has_mantra_context(lines: list[str], line_idx_0: int, norm_line: str) 
         return True
     for neighbor in (line_idx_0 - 1, line_idx_0 + 1):
         if 0 <= neighbor < len(lines):
-            nb = lines[neighbor].lower()
+            nb = normalize_iso15919_to_iast(lines[neighbor]).lower()
             if any(k in nb for k in ("oṃ", "svāhā", "hūṃ", "phaṭ", "tadyathā", "mantra", "dhāraṇī")):
                 return True
     return False
@@ -397,13 +401,23 @@ def _find_preceding_sanskrit_lines(lines: list[str], zh_idx_0: int) -> str:
         ln = lines[k].strip()
         if not ln or ln.startswith("#"):
             break
+        if ln.startswith(">"):
+            k -= 1
+            continue
         if not _has_cjk(ln) and _has_sanskrit_latin(ln):
-            skt_parts.append(ln)
+            skt_parts.append(normalize_iso15919_to_iast(ln))
         elif _has_cjk(ln):
             break
         k -= 1
     skt_parts.reverse()
     return " ".join(skt_parts)
+
+
+def _strip_negative_spans(low_skt: str, neg_patterns: tuple[str, ...]) -> str:
+    masked = low_skt
+    for npat in neg_patterns:
+        masked = re.sub(npat, lambda m: " " * len(m.group(0)), masked, flags=re.IGNORECASE)
+    return masked
 
 
 def _match_skt_patterns(low_skt: str, patterns: tuple[str, ...]) -> str | None:
@@ -550,22 +564,22 @@ def audit_terminology(
             for rule in standard_rules:
                 if not rule.sanskrit_patterns or (line_num, rule.rule_id) in already_flagged:
                     continue
-                if rule.sanskrit_negative_patterns and _match_skt_patterns(
-                    low_skt, rule.sanskrit_negative_patterns
-                ):
-                    continue
-                hit_skt = _match_skt_patterns(low_skt, rule.sanskrit_patterns)
+                target_skt = (
+                    _strip_negative_spans(low_skt, rule.sanskrit_negative_patterns)
+                    if rule.sanskrit_negative_patterns
+                    else low_skt
+                )
+                hit_skt = _match_skt_patterns(target_skt, rule.sanskrit_patterns)
                 if hit_skt is None:
                     continue
 
-                multi_accepted = [normalize_zh(a) for a in rule.accepted_zh if len(a) >= 2]
-                single_pref = normalize_zh(rule.preferred_zh) if len(rule.preferred_zh) == 1 else ""
-                has_accepted = any(a in norm_zh for a in multi_accepted) or (
-                    bool(single_pref) and single_pref in norm_zh and not multi_accepted
+                norm_zh_compact = re.sub(r"[\s\u3000]+", "", norm_zh)
+                zh_for_single = norm_zh.replace("印度", "") if rule.rule_id == "TANG004" else norm_zh
+                has_accepted = any(
+                    (normalize_zh(a) in zh_for_single)
+                    or (len(a) >= 3 and re.sub(r"[\s\u3000]+", "", normalize_zh(a)) in norm_zh_compact)
+                    for a in rule.accepted_zh
                 )
-                if rule.rule_id == "TANG004":
-                    zh_without_india = norm_zh.replace("印度", "")
-                    has_accepted = ("印" in zh_without_india) or any(a in norm_zh for a in multi_accepted)
 
                 has_forbidden = any(normalize_zh(b) in norm_zh for b in rule.forbidden_zh if b)
                 if not has_accepted and not has_forbidden:

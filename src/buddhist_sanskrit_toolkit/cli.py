@@ -152,9 +152,10 @@ def main(argv: list[str] | None = None) -> int:
                 strip_siddham_sign=args.strip_siddham_sign,
             )
             if args.output:
-                Path(args.output).write_text(res, encoding="utf-8")
+                Path(args.output).write_bytes(res.encode("utf-8"))
             else:
-                print(res)
+                sys.stdout.buffer.write((res + ("\n" if not res.endswith("\n") else "")).encode("utf-8"))
+                sys.stdout.buffer.flush()
             return 0
 
         if args.command == "lint":
@@ -223,7 +224,9 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     )
                 else:
-                    print(fixed, end="" if fixed.endswith("\n") else "\n")
+                    out_s = fixed + ("" if fixed.endswith(("\n", "\r")) else "\n")
+                    sys.stdout.buffer.write(out_s.encode("utf-8"))
+                    sys.stdout.buffer.flush()
                 return 0
 
             if args.json:

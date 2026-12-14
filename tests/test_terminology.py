@@ -48,25 +48,23 @@ def _is_whitelisted_codepoint(cp: int) -> bool:
 
 
 def _collect_tracked_text_files() -> list[Path]:
-    """Use `git ls-files` when available so local `.venv` directories never pollute repo scans."""
+    """Use `git ls-files -z` when available so `.venv` is ignored and non-ASCII filenames are never escaped."""
     git_dir = REPO_ROOT / ".git"
     if git_dir.exists():
         try:
             proc = subprocess.run(
-                ["git", "ls-files"],
+                ["git", "ls-files", "-z"],
                 cwd=REPO_ROOT,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
                 check=True,
             )
-            paths = [REPO_ROOT / ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-            return [p for p in paths if p.is_file()]
+            rel_paths = [chunk.decode("utf-8") for chunk in proc.stdout.split(b"\x00") if chunk]
+            return [REPO_ROOT / rel for rel in rel_paths if (REPO_ROOT / rel).is_file()]
         except Exception:
             pass
 
     excluded_dirs = {".git", ".venv", "venv", ".tox", ".nox", ".pytest_cache", "__pycache__", "out", "build", "dist"}
-    text_exts = {".py", ".json", ".md", ".txt", ".toml", ".cff", ".yml", ".bat"}
+    text_exts = {".py", ".json", ".md", ".txt", ".toml", ".cff", ".yml", ".bat", ".in"}
     exact_names = {"LICENSE", ".gitignore"}
     return [
         p
@@ -126,8 +124,8 @@ class TestTangTerminology(unittest.TestCase):
         bilingual_ok = (
             "tārakā timiraṃ dīpo | ekasmin samaye bhagavān arhati nimantrayati prabhāmaṇḍalam |\n"
             "星宿与翳障灯烛；一时世尊堪受延请放光轮。\n"
-            "tena khalu punaḥ samayena ekaṃ samayaṃ ghaṭakapālāni kapālinaḥ |\n"
-            "尔时复于一时见诸瓦片及外道。"
+            "tena khalu punaḥ samayena ekaṃ samayaṃ ghaṭakapālāni kapālinaḥ abhisamayaḥ mukhamaṇḍalam bhūmaṇḍalam |\n"
+            "尔时复于一时见诸瓦片外道现观面轮地轮。"
         )
         self.assertEqual(audit_terminology(bilingual_ok, check_bilingual_alignment=True), [])
 
@@ -158,6 +156,8 @@ class TestTangTerminology(unittest.TestCase):
             ("maṇḍalapraveśaḥ |", "TANG001", "曼荼罗"),
             ("mahāsamayaḥ |", "TANG005", "三昧耶"),
             ("guhyamantro 'yam |", "TANG021", "真言"),
+            ("mahāmantraḥ vidyāmantram |", "TANG021", "真言"),
+            ("ekasmin samaye samayaṃ rakṣati |", "TANG005", "三昧耶"),
             ("mantrapadāni |", "TANG021", "真言"),
             ("mudrābandhaḥ |", "TANG004", "印"),
         ]
@@ -204,6 +204,15 @@ class TestTangTerminology(unittest.TestCase):
         self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，娑婆訶。"), [])
         self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，娑嚩訶。"), [])
         self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，莎婆訶。"), [])
+        # NFD decomposed Sanskrit input & upper-dot oṁ alignment, plus fullwidth-spaced Six-Syllable Mantra (T1050)
+        import unicodedata
+        nfd_skt = unicodedata.normalize("NFD", "oṁ vajrācārya mahāmudrāṃ maṇḍale |")
+        nfd_hits = {m.rule_id for m in audit_terminology(nfd_skt + "\n> 校记不阻断对齐。\n此处省译。")}
+        self.assertTrue({"TANG001", "TANG003", "TANG006", "TANG013"}.issubset(nfd_hits))
+        self.assertEqual(
+            audit_terminology("oṃ maṇipadme hūṃ ||\n唵　麽抳　鉢訥銘　吽。"),
+            [],
+        )
 
 
 if __name__ == "__main__":

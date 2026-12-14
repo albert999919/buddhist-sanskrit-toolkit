@@ -503,7 +503,7 @@ def tokenize(
         raise ValueError(f"Unsupported source script '{source_script}'. Supported: {SUPPORTED_SCRIPTS}")
 
     if strip_siddham_sign and SIDDHAM_SIGN_INVOCATION in text:
-        text = re.sub(rf"{SIDDHAM_SIGN_INVOCATION}\s*", "", text)
+        text = re.sub(rf"^{SIDDHAM_SIGN_INVOCATION}[ \t]*", "", text, flags=re.MULTILINE)
 
     if preserve_protected and script in ("iast", "hk", "slp1"):
         tokens: list[Token] = []
@@ -539,8 +539,14 @@ def _tokenize_raw(text: str, script: str) -> list[Token]:
             rev_punct=_DEVA_REV_PUNCT,
             rev_digit=_DEVA_REV_DIGIT,
         )
+    # Normalize Unicode NFD Siddham two-part vowels (U+115B8+U+115AF -> U+115BA, U+115B9+U+115AF -> U+115BB)
+    sidd_norm = (
+        unicodedata.normalize("NFC", text)
+        .replace("\U000115B8\U000115AF", "\U000115BA")
+        .replace("\U000115B9\U000115AF", "\U000115BB")
+    )
     return _tokenize_abugida(
-        text,
+        sidd_norm,
         virama=SIDD_VIRAMA,
         nukta=SIDD_NUKTA,
         rev_indep=_SIDD_REV_INDEP,
@@ -549,6 +555,7 @@ def _tokenize_raw(text: str, script: str) -> list[Token]:
         rev_mark=_SIDD_REV_MARK,
         rev_punct=_SIDD_REV_PUNCT,
         rev_digit={},
+        parse_ascii_avagraha=True,
     )
 
 
@@ -763,7 +770,9 @@ def _tokenize_abugida(
     rev_mark: dict[str, str],
     rev_punct: dict[str, str],
     rev_digit: dict[str, str],
+    parse_ascii_avagraha: bool = False,
 ) -> list[Token]:
+    quote_positions = _find_paired_quote_positions(text) if parse_ascii_avagraha else set()
     tokens: list[Token] = []
     i = 0
     n = len(text)
@@ -772,6 +781,12 @@ def _tokenize_abugida(
         if ch in ("\u200c", "\u200d", nukta):
             i += 1
             continue
+        if parse_ascii_avagraha and ch in ("'", "\u2019", "\u02bc") and i not in quote_positions:
+            next_ch = text[i + 1] if i + 1 < n else ""
+            if next_ch and (next_ch in rev_cons or next_ch in rev_indep):
+                tokens.append(Token("punct", "'"))
+                i += 1
+                continue
         if ch == "\u0950":  # ॐ
             tokens.append(Token("vowel", "o"))
             tokens.append(Token("mark", "ṃ"))

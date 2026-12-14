@@ -155,7 +155,7 @@ def parse_collation_text(
         )
         has_explicit_deva = any(
             ln.lower().startswith("[deva]")
-            or (any(0x0900 <= ord(c) <= 0x097F for c in ln) and not any(0x4E00 <= ord(c) <= 0x9FFF for c in ln))
+            or (any(0x0904 <= ord(c) <= 0x0963 for c in ln) and not any(0x4E00 <= ord(c) <= 0x9FFF for c in ln))
             for ln in body_probe_lines
         )
 
@@ -188,13 +188,14 @@ def parse_collation_text(
                 continue
 
             classes = {_classify_char(c) for c in line if _classify_char(c) is not None}
+            has_deva_letter = any(0x0904 <= ord(c) <= 0x0963 for c in line)
             if "siddham" in classes:
                 blk.lines.append(TrackLine("siddham", line))
-            elif "devanagari" in classes and "cjk" not in classes:
+            elif has_deva_letter and "cjk" not in classes:
                 blk.lines.append(TrackLine("devanagari", line))
             elif "cjk" in classes:
                 blk.lines.append(TrackLine("chinese", line))
-            elif _classify_line_as_sanskrit(line):
+            elif _classify_line_as_sanskrit(line) or re.fullmatch(r"[aāiīuūeo][ṃḥ]?(?:\s*\|\|?)?", line.lower()):
                 emit_sidd = auto_siddham and not has_explicit_sidd
                 _append_iast_with_auto_tracks(
                     blk,

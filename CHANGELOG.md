@@ -1,11 +1,24 @@
 # Changelog
 
+## [0.1.2] - 2026-12-14
+
+### Added
+- Built-in **IAST Diacritic Click Keypad** (`ā ī ū ṛ ṝ ḷ ṅ ñ ṭ ḍ ṇ ś ṣ ṃ ḥ m̐ | ||`), collapsible **Harvard-Kyoto (HK) ASCII Keyboard Cheat-Sheet**, quick mantra presets (Garbhadhātu 5-syllable mantra, Mantra of Light, Six-Syllable Mantra, Heart Sutra mantra), and one-click copy buttons in the local offline web workbench (`bst web`).
+- Added `MANIFEST.in` so source distributions (`sdist`) bundle `tests/`, `examples/`, and community documentation for reproducible offline test execution.
+
+### Fixed
+- **Transliteration (`translit.py`)**: Normalized Unicode NFD Siddham two-part vowels (`U+115B8+U+115AF` -> `U+115BA`, `U+115B9+U+115AF` -> `U+115BB`) prior to decoding; preserved `avagraha` across Devanāgarī <-> Siddham round-trips; limited Siddham invocation-sign stripping to leading horizontal whitespace so following blank lines remain intact.
+- **IAST Linter (`linter.py`)**: Skipped `>` critical apparatus notes and non-Sanskrit prose lines in both default lint and fix paths; enforced CommonMark 4.5 (0-3 space fence indentation) and CommonMark 6.1 (exact backtick-run length matching for nested inline code spans).
+- **Chandas Meter (`meter.py`)**: Added classical even-pāda `ra-gaṇa` (`s2-4 = GLG`) rejection in strict Anuṣṭubh mode (with `--bhs` permissive override); fixed leading-digit colophon stripping (`|| 1a ||`, `[1a]`) and dynamic midpoint syllable notes for 17+17 half-verses.
+- **Terminology Guard (`terminology.py`, `tang_terminology.json`)**: Normalized Sanskrit lines via `normalize_iso15919_to_iast` (restoring 100% NFD and `oṁ` recall); restored `mahāmantra`/`vidyāmantra` recall while excluding `abhisamaya`/`mukhamaṇḍala`/`bhūmaṇḍala`; applied local span masking for temporal formulas (`ekasmin samaye samayaṃ rakṣati`); separated `TANG001` Taishō citations (`T39p0625b04` and `T39p0626a11-12`); skipped `>` apparatus lines during alignment lookup; allowed fullwidth-spaced canonical mantra transcriptions (`T20n1050`); enforced raw JSON `preferred_zh in accepted_zh` validation; switched repo scan to `git ls-files -z`.
+- **Exporter & CLI (`exporter.py`, `cli.py`)**: Excluded standalone Devanāgarī punctuation from blocking auto-Devanāgarī track generation; supported single-syllable bīja lines; wrote binary UTF-8 output to prevent doubled `\r\r\n` on Windows.
+
 ## [0.1.1] - 2026-12-14
 
 ### Fixed
 - Verified and refined Taishō Tripitaka (CBETA) volume/page citations across `TANG001`, `TANG005`, `TANG014`, `TANG018A`, `TANG018B`, `TANG030`, `TANG033`, and `TANG038`, and added canonical `svāhā` transcriptions (`娑嚩诃`, `莎婆诃`) to `accepted_zh`.
-- Expanded Sanskrit compound and sandhi alignment patterns (`vajradhātumaṇḍalam`, `maṇḍalapraveśaḥ`, `mahāsamayaḥ`, `mantro`, `guhyamantraḥ`, `mudrābandhaḥ`) while excluding canonical temporal formulas (`tena khalu punaḥ samayena`, `ekaṃ samayaṃ`) and non-ritual potsherd compounds (`ghaṭakapālāni`, `kapālinaḥ`).
-- Enforced CommonMark 4.5 backtick info-string rule in `bst lint` so inline triple-backtick spans at line start (e.g. ```` ```evaṁ``` iti ````) do not open an unclosed block fence.
+- Expanded Sanskrit compound and sandhi alignment patterns (`vajradhātumaṇḍalam`, `maṇḍalapraveśaḥ`, `mahāsamayaḥ`, `guhyamantro`, `mantrapadāni`, `mudrābandhaḥ`) while excluding canonical temporal formulas (`tena khalu punaḥ samayena`, `ekaṃ samayaṃ`) and potsherd terms (`ghaṭakapālāni`, `kapālinaḥ`).
+- Enforced CommonMark 4.5 backtick info-string rule in `bst lint` so inline triple-backtick spans at line start do not open an unclosed block fence.
 - Extended `bst meter` colophon stripping to support IAST diacritic abbreviations (e.g. `॥ Śikṣ 12 ॥`, `|| Laṅk 2.1 ||`).
 - Treated curly apostrophes (`U+2018`/`U+2019`) as script-neutral in `bst export` so Latin `avagraha` sequences (`te ’pi`) inherit `Times New Roman` rather than falling back to CJK `SimSun`, and returned explicit HTTP `400` on negative `Content-Length` headers in `bst web`.
 

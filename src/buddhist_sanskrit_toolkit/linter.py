@@ -48,9 +48,8 @@ IAST_WORD_RE = re.compile(
 
 # Protected non-Sanskrit spans on a line: inline code, markdown link URLs, bare URLs, CLI flags,
 # and short metalinguistic citations inside quotes/brackets like 「-ṃ」 or '-ṃ'
-_IGNORE_SPAN_RE = re.compile(
-    r"((`+)(?:(?!\2)[^`\r\n])*\2"
-    r"|\[[^\]]*\]\([^)]*\)"
+_IGNORE_NON_CODE_SPAN_RE = re.compile(
+    r"(\[[^\]]*\]\([^)]*\)"
     r"|https?://\S+"
     r"|--[A-Za-z0-9_-]+"
     r"|[「『“\"']\s*-[A-Za-zṃḥṁ]+\s*[」』”\"'])"
@@ -58,7 +57,7 @@ _IGNORE_SPAN_RE = re.compile(
 
 # Non-Latin Brahmic script characters mixed unexpectedly into untabbed IAST lines
 _INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u097F\U00011580-\U000115FF]+")
-_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 # Unambiguously English words (excluding valid Sanskrit particles like te, me, na, sa, hi, va, no)
 _ENGLISH_ONLY_WORDS = frozenset(
@@ -252,8 +251,66 @@ def _is_exempt_bija_or_mantra_token(
     return False
 
 
+def _find_code_span_intervals(line: str) -> list[tuple[int, int]]:
+    """Parse CommonMark 6.1 backtick code spans by exact matching backtick-run length."""
+    intervals: list[tuple[int, int]] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            i += 1
+            continue
+        start = i
+        while i < n and line[i] == "`":
+            i += 1
+        tick_len = i - start
+        j = i
+        matched_end: int | None = None
+        while j < n:
+            if line[j] != "`":
+                j += 1
+                continue
+            c_start = j
+            while j < n and line[j] == "`":
+                j += 1
+            if (j - c_start) == tick_len:
+                matched_end = j
+                break
+        if matched_end is not None:
+            intervals.append((start, matched_end))
+            i = matched_end
+    return intervals
+
+
 def _protected_intervals(line: str) -> list[tuple[int, int]]:
-    return [(m.start(), m.end()) for m in _IGNORE_SPAN_RE.finditer(line)]
+    raw_spans = _find_code_span_intervals(line)
+    raw_spans.extend((m.start(), m.end()) for m in _IGNORE_NON_CODE_SPAN_RE.finditer(line))
+    if not raw_spans:
+        return []
+    raw_spans.sort()
+    merged: list[tuple[int, int]] = [raw_spans[0]]
+    for s, e in raw_spans[1:]:
+        ps, pe = merged[-1]
+        if s <= pe:
+            merged[-1] = (ps, max(pe, e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _mask_protected_spans(line: str, intervals: list[tuple[int, int]]) -> str:
+    if not intervals:
+        return line
+    parts: list[str] = []
+    cursor = 0
+    for s, e in intervals:
+        if s > cursor:
+            parts.append(line[cursor:s])
+        parts.append(" ")
+        cursor = e
+    if cursor < len(line):
+        parts.append(line[cursor:])
+    return "".join(parts)
 
 
 def _in_intervals(pos: int, end: int, intervals: list[tuple[int, int]]) -> bool:
@@ -303,10 +360,7 @@ def _match_fence_open(raw_line: str) -> tuple[str, int] | None:
 
 
 def _is_fence_close(raw_line: str, fence_char: str, fence_len: int) -> bool:
-    stripped = raw_line.strip()
-    if len(stripped) < fence_len:
-        return False
-    return all(ch == fence_char for ch in stripped)
+    return bool(re.match(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", raw_line))
 
 
 def _first_nfd_column(raw_line: str) -> int | None:
@@ -367,21 +421,17 @@ def lint_iast(
         if opened is not None:
             active_fence = opened
             continue
-        if not stripped_raw:
+        if not stripped_raw or stripped_raw.startswith(">"):
             continue
 
         intervals = _protected_intervals(raw_line)
 
         # Remove protected spans when testing line language classification
-        unmasked = _IGNORE_SPAN_RE.sub(" ", raw_line)
-        has_cjk_on_line = _has_cjk(unmasked)
+        unmasked = _mask_protected_spans(raw_line, intervals)
         is_sanskrit_line = _classify_line_as_sanskrit(unmasked)
 
-        # Skip pure Chinese lines without any Sanskrit diacritics
-        if has_cjk_on_line and not _has_diacritics(unmasked):
-            continue
-        # Skip English prose / Markdown lines
-        if not is_sanskrit_line and not _has_diacritics(unmasked):
+        # Skip apparatus notes (> ...), Chinese/English prose lines, and non-Sanskrit Markdown lines
+        if not is_sanskrit_line:
             continue
 
         # IAST002: NFD decomposed diacritic check with exact column
@@ -611,18 +661,18 @@ def fix_iast(
             active_fence = opened
             out_chunks.append(raw_line + ending)
             continue
-        if not stripped_raw:
+        if not stripped_raw or stripped_raw.startswith(">"):
             out_chunks.append(raw_line + ending)
             continue
 
-        unmasked_probe = _IGNORE_SPAN_RE.sub(" ", raw_line)
+        intervals = _protected_intervals(raw_line)
+        unmasked_probe = _mask_protected_spans(raw_line, intervals)
         is_sanskrit_line = _classify_line_as_sanskrit(unmasked_probe)
-        if not is_sanskrit_line and not _has_diacritics(unmasked_probe):
+        if not is_sanskrit_line:
             out_chunks.append(raw_line + ending)
             continue
 
         # Segment line by protected spans so code/URLs/flags/quoted grammar tokens are untouched
-        intervals = _protected_intervals(raw_line)
         norm_segments: list[str] = []
         cursor = 0
         for s_pos, e_pos in intervals:

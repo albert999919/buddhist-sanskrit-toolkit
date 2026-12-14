@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
+import unicodedata
 
 from .translit import Token, convert_script, tokenize
 
@@ -107,9 +108,10 @@ class MeterAnalysis:
 
 
 def _strip_metadata_and_verse_numbers(verse_text: str) -> str:
-    """Remove Markdown headings/notes and trailing verse numbers like || 1.2 || or || Vaj 32a ||."""
+    """Remove Markdown headings/notes and trailing verse numbers like || 1.2 ||, || 1a ||, or || Śikṣ 12 ||."""
+    norm_text = unicodedata.normalize("NFC", verse_text)
     kept_lines: list[str] = []
-    for raw_ln in verse_text.splitlines():
+    for raw_ln in norm_text.splitlines():
         s = raw_ln.strip()
         if not s or s.startswith(("#", ">", "```")):
             continue
@@ -119,13 +121,13 @@ def _strip_metadata_and_verse_numbers(verse_text: str) -> str:
     tok_cls = r"[A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ0-9०-९._-]"
     danda_num_re = (
         r"(?:\|\||॥|𑗃)\s*"
-        rf"(?=(?:{tok_cls}|\s){{1,24}}[0-9०-९])"
+        rf"(?=(?:{tok_cls}|\s){{0,24}}[0-9०-९])"
         rf"{tok_cls}+(?:\s+{tok_cls}+){{0,2}}"
         r"\s*(?:\|\||॥|𑗃)"
     )
     bracket_num_re = (
         r"\[\s*"
-        rf"(?=(?:{tok_cls}|\s){{1,24}}[0-9०-९])"
+        rf"(?=(?:{tok_cls}|\s){{0,24}}[0-9०-९])"
         rf"{tok_cls}+(?:\s+{tok_cls}+){{0,2}}"
         r"\s*\]"
     )
@@ -262,11 +264,11 @@ def _try_split_near_ardhasloka(line: str) -> tuple[str, str] | None:
     return best_pair
 
 
-def split_into_padas(iast_verse_text: str) -> tuple[list[str], set[int]]:
+def split_into_padas(iast_verse_text: str) -> tuple[list[str], dict[int, int]]:
     """Split IAST verse text into pādas.
 
-    Returns ``(padas, midword_split_indices)`` where ``midword_split_indices`` records
-    1-based pāda indices split across a compound without whitespace.
+    Returns ``(padas, midword_splits)`` where ``midword_splits`` maps
+    1-based pāda index -> midpoint syllable count when split inside a compound.
     """
     cleaned = _strip_metadata_and_verse_numbers(iast_verse_text)
     raw_chunks = re.split(r"(?:\|\||[|।॥\n;/]+)", cleaned)
@@ -276,7 +278,7 @@ def split_into_padas(iast_verse_text: str) -> tuple[list[str], set[int]]:
     has_16_chunk = any(len(s) == 16 and not _matches_any_samavrtta("".join(x.weight for x in s)) for s in chunk_syls)
 
     expanded: list[str] = []
-    midword_indices: set[int] = set()
+    midword_splits: dict[int, int] = {}
 
     for chunk, syls in zip(chunks, chunk_syls):
         pat = "".join(s.weight for s in syls)
@@ -290,12 +292,13 @@ def split_into_padas(iast_verse_text: str) -> tuple[list[str], set[int]]:
         even_half = _try_split_even_samavrtta_half_line(chunk, syls)
         if even_half is not None:
             pair, is_midword = even_half
+            half_cnt = len(syls) // 2
             expanded.append(pair[0])
             if is_midword:
-                midword_indices.add(len(expanded))
+                midword_splits[len(expanded)] = half_cnt
             expanded.append(pair[1])
             if is_midword:
-                midword_indices.add(len(expanded))
+                midword_splits[len(expanded)] = half_cnt
             continue
 
         # 3. Subdivide 16-syllable Anuṣṭubh ardhaślokas into 8 + 8 pādas
@@ -307,9 +310,9 @@ def split_into_padas(iast_verse_text: str) -> tuple[list[str], set[int]]:
                 left_s = "".join(s.text for s in syls[:8])
                 right_s = "".join(s.text for s in syls[8:])
                 expanded.append(left_s)
-                midword_indices.add(len(expanded))
+                midword_splits[len(expanded)] = 8
                 expanded.append(right_s)
-                midword_indices.add(len(expanded))
+                midword_splits[len(expanded)] = 8
             continue
 
         # 4. If sibling line is a 16-syllable Anuṣṭubh half-verse and this line is 15 or 17 syllables
@@ -322,7 +325,7 @@ def split_into_padas(iast_verse_text: str) -> tuple[list[str], set[int]]:
 
         expanded.append(chunk)
 
-    return expanded, midword_indices
+    return expanded, midword_splits
 
 
 def _try_split_ardhasloka_on_space(line: str) -> tuple[str, str] | None:
@@ -388,6 +391,7 @@ def _classify_sloka_pada(
 
     cadence = pattern[4:7]
     s2_3 = pattern[1:3]
+    s2_4 = pattern[1:4]
     s4 = pattern[3]
 
     if is_even_pada:
@@ -406,10 +410,24 @@ def _classify_sloka_pada(
                     "偶数句第5至7音节虽为 LGL，但第2、3音节连轻（⏑ ⏑）违古典室路迦禁律（属 BHS 宽式候选，可开启 --bhs 放行）。",
                     "Even-pāda syllables 2-3 are L-L, violating classical Anuṣṭubh opening constraint (enable --bhs for BHS licence).",
                 )
+            if s2_4 == "GLG":
+                if bhs_mode:
+                    return (
+                        True,
+                        "BHS Even (s2-4 GLG)",
+                        "偶数句第5至7音节合律（LGL），第2至4音节为 ra-gaṇa（— ⏑ —），按 BHS 宽容模式放行。",
+                        "Even-pāda cadence LGL valid; syllables 2-4 G-L-G (ra-gaṇa) accepted under BHS mode.",
+                    )
+                return (
+                    False,
+                    "Irregular even opening (s2-4 GLG)",
+                    "偶数句第2至4音节为 — ⏑ —（ra-gaṇa），违古典室路迦偶句开首禁律（可开启 --bhs 宽容模式放行）。",
+                    "Even-pāda syllables 2-4 are G-L-G (ra-gaṇa), disallowed in classical Anuṣṭubh (enable --bhs for BHS licence).",
+                )
             return (
                 True,
                 "Even Pathyā (⏑—⏑)",
-                "偶数句古典正格（第5至7音节 ⏑ — ⏑，且第2、3音节非连轻）合律。",
+                "偶数句古典正格（第5至7音节 ⏑ — ⏑，且开首合于古典律则）合律。",
                 "Valid classical even-pāda Pathyā (syllables 5-7: ⏑ — ⏑).",
             )
         if bhs_mode and s2_3 != "LL":
@@ -516,7 +534,7 @@ def analyze_verse(
         if eff_script != "iast"
         else precleaned
     )
-    pada_strings, midword_indices = split_into_padas(iast_text)
+    pada_strings, midword_splits = split_into_padas(iast_text)
     if not pada_strings:
         return MeterAnalysis(
             meter_name="Empty",
@@ -539,9 +557,10 @@ def analyze_verse(
             symbols=symbols,
             matra_total=matras,
         )
-        if idx in midword_indices:
-            pa.notes_zh.append("注：本半颂无空格词界，已按第8音节中点切分（句界位于连写词内）。")
-            pa.notes_en.append("Note: ardhaśloka split at syllable 8 midpoint inside continuous compound.")
+        if idx in midword_splits:
+            split_pos = midword_splits[idx]
+            pa.notes_zh.append(f"注：本半颂无空格词界，已按第{split_pos}音节中点切分（句界位于连写词内）。")
+            pa.notes_en.append(f"Note: half-verse split at syllable {split_pos} midpoint inside continuous compound.")
         padas.append(pa)
 
     counts = [p.syllable_count for p in padas]

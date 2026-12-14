@@ -221,6 +221,97 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
     vertical-align: top;
   }
   th { background: #F1ECE1; }
+  .iast-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.32rem;
+    background: #FBF7EE;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .iast-bar-lbl {
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-weight: 700;
+    margin-right: 0.3rem;
+  }
+  .key-btn {
+    border: 1px solid #D5C7AE;
+    background: #FFFDF8;
+    color: var(--ink);
+    font-family: "Times New Roman", serif;
+    font-size: 1.02rem;
+    min-width: 2rem;
+    padding: 0.18rem 0.45rem;
+    border-radius: 5px;
+    cursor: pointer;
+    line-height: 1.3;
+  }
+  .key-btn:hover { background: #F2E8D5; border-color: var(--primary); color: var(--primary); }
+  .preset-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+    font-size: 0.88rem;
+  }
+  .preset-btn {
+    border: 1px solid #CBB99B;
+    background: #FFF9EE;
+    color: var(--primary);
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.84rem;
+  }
+  .preset-btn:hover { background: var(--primary); color: #FFF; }
+  details.hk-help {
+    background: #F7FAF8;
+    border: 1px solid #C7DCD0;
+    border-radius: 8px;
+    padding: 0.5rem 0.8rem;
+    margin-bottom: 0.8rem;
+    font-size: 0.88rem;
+  }
+  details.hk-help summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: #1F6143;
+  }
+  .hk-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 0.5rem;
+    font-family: "Times New Roman", monospace;
+  }
+  .hk-chip {
+    background: #FFF;
+    border: 1px solid #D4E4DA;
+    border-radius: 5px;
+    padding: 0.15rem 0.45rem;
+    font-size: 0.88rem;
+  }
+  .box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.3rem;
+  }
+  .copy-btn {
+    border: 1px solid #D5C7AE;
+    background: #FFFDF8;
+    color: var(--muted);
+    font-size: 0.78rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--primary); color: var(--primary); }
 </style>
 </head>
 <body>
@@ -238,8 +329,63 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
     <button class="tab-btn" onclick="switchTab('term', this)">4. 唐宋译名规约与多字体导出</button>
   </div>
 
+  <!-- Shared IAST Diacritic Keypad & HK Quick Reference -->
+  <div class="iast-bar" role="toolbar" aria-label="IAST 特殊字符快捷输入">
+    <span class="iast-bar-lbl">点按插入 IAST 字母：</span>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ā')">ā</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ī')">ī</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ū')">ū</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṛ')">ṛ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṝ')">ṝ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ḷ')">ḷ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṅ')">ṅ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ñ')">ñ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṭ')">ṭ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ḍ')">ḍ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṇ')">ṇ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ś')">ś</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṣ')">ṣ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ṃ')">ṃ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('ḥ')">ḥ</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('m̐')">m̐</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('|')">|</button>
+    <button type="button" class="key-btn" onclick="insertAtCaret('||')">||</button>
+  </div>
+
+  <details class="hk-help">
+    <summary>不会打带横杠圆点的字母？点此展开「普通英文键盘 (HK) 速查表」</summary>
+    <div style="margin-top:0.4rem;color:#2E4A3B;">
+      无需安装任何输入法：在下方把源文字切换为 <b>Harvard-Kyoto (HK)</b>，直接敲普通英文字母即可一键变出 IAST、悉昙体与天城体：
+    </div>
+    <div class="hk-grid">
+      <span class="hk-chip"><b>A</b> → ā</span>
+      <span class="hk-chip"><b>I</b> → ī</span>
+      <span class="hk-chip"><b>U</b> → ū</span>
+      <span class="hk-chip"><b>R</b> → ṛ</span>
+      <span class="hk-chip"><b>M</b> → ṃ</span>
+      <span class="hk-chip"><b>H</b> → ḥ</span>
+      <span class="hk-chip"><b>T</b> → ṭ</span>
+      <span class="hk-chip"><b>D</b> → ḍ</span>
+      <span class="hk-chip"><b>N</b> → ṇ</span>
+      <span class="hk-chip"><b>z</b> → ś</span>
+      <span class="hk-chip"><b>S</b> → ṣ</span>
+      <span class="hk-chip"><b>G</b> → ṅ</span>
+      <span class="hk-chip"><b>J</b> → ñ</span>
+    </div>
+    <div style="margin-top:0.5rem;">
+      <button type="button" class="preset-btn" onclick="tryHkDemo()">一键切换 HK 模式试敲：a vi ra hUM khaM ||</button>
+    </div>
+  </details>
+
   <!-- Tab 1: Transliteration -->
   <section id="tab-translit" class="panel active">
+    <div class="preset-bar">
+      <span class="iast-bar-lbl">常用真言一键试手：</span>
+      <button type="button" class="preset-btn" onclick="loadMantraPreset('avira')">胎藏界五字真言</button>
+      <button type="button" class="preset-btn" onclick="loadMantraPreset('light')">光明真言</button>
+      <button type="button" class="preset-btn" onclick="loadMantraPreset('mani')">六字大明</button>
+      <button type="button" class="preset-btn" onclick="loadMantraPreset('hrdaya')">心经真言</button>
+    </div>
     <textarea id="tr-input">namo bhagavatyai āryaprajñāpāramitāyai || tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||</textarea>
     <div class="controls">
       <label>输入源文字 / Source:
@@ -324,6 +470,55 @@ function switchTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   btn.classList.add('active');
 }
+function insertAtCaret(ch) {
+  const activePanel = document.querySelector('.panel.active');
+  const ta = activePanel ? activePanel.querySelector('textarea') : document.getElementById('tr-input');
+  if (!ta) return;
+  const s = ta.selectionStart ?? ta.value.length;
+  const e = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, s) + ch + ta.value.slice(e);
+  ta.focus();
+  ta.setSelectionRange(s + ch.length, s + ch.length);
+}
+const MANTRA_PRESETS = {
+  avira: 'a vi ra hūṃ khaṃ ||',
+  light: 'oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||',
+  mani: 'oṃ maṇipadme hūṃ ||',
+  hrdaya: 'namo bhagavatyai āryaprajñāpāramitāyai ||\ntadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||'
+};
+function loadMantraPreset(key) {
+  const ta = document.getElementById('tr-input');
+  const sel = document.getElementById('tr-source');
+  if (ta && MANTRA_PRESETS[key]) {
+    sel.value = 'iast';
+    ta.value = MANTRA_PRESETS[key];
+    runTranslit();
+  }
+}
+function tryHkDemo() {
+  const tabBtns = document.querySelectorAll('.tabs .tab-btn');
+  if (tabBtns.length) switchTab('translit', tabBtns[0]);
+  document.getElementById('tr-source').value = 'hk';
+  document.getElementById('tr-input').value = 'a vi ra hUM khaM ||';
+  runTranslit();
+}
+async function copyCardText(btn, targetId) {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  const txt = el.textContent || '';
+  try {
+    await navigator.clipboard.writeText(txt);
+    const old = btn.textContent;
+    btn.textContent = '已复制';
+    setTimeout(() => { btn.textContent = old; }, 1400);
+  } catch (_err) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+}
 async function postJSON(url, payload) {
   const res = await fetch(url, {
     method: 'POST',
@@ -343,11 +538,11 @@ async function runTranslit() {
     const sign = document.getElementById('tr-sign').checked;
     const data = await postJSON('/api/translit', {text, source, prepend_siddham_sign: sign});
     document.getElementById('tr-results').innerHTML = `
-      <div class="box"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div class="siddham-out">${esc(data.siddham)}</div></div>
-      <div class="box"><div class="box-label">天城体 (Devanāgarī)</div><div class="deva-out">${esc(data.devanagari)}</div></div>
-      <div class="box"><div class="box-label">标准 IAST</div><div class="mono-out">${esc(data.iast)}</div></div>
-      <div class="box"><div class="box-label">Harvard-Kyoto (HK)</div><div class="mono-out">${esc(data.hk)}</div></div>
-      <div class="box"><div class="box-label">SLP1 (Cologne Lexicon)</div><div class="mono-out">${esc(data.slp1)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">复制</button></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">天城体 (Devanāgarī)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-deva')">复制</button></div><div id="out-deva" class="deva-out">${esc(data.devanagari)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">标准 IAST</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-iast')">复制</button></div><div id="out-iast" class="mono-out">${esc(data.iast)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">Harvard-Kyoto (HK)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-hk')">复制</button></div><div id="out-hk" class="mono-out">${esc(data.hk)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">SLP1 (Cologne Lexicon)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-slp1')">复制</button></div><div id="out-slp1" class="mono-out">${esc(data.slp1)}</div></div>
     `;
   } catch (e) { renderError('tr-results', e.message); }
 }
