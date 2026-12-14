@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "buddhist-sanskrit-toolkit"
+version = "0.1.0"
+description = "Computational philology toolkit for Sanskrit-Chinese Buddhist translation: IAST linter, Siddham/Devanagari converter, Chandas meter analyzer, Taisho-attested Tang-Song terminology guard, and multi-script OpenXML (.docx) typesetter."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Albert Au" }
+]
+keywords = [
+  "sanskrit",
+  "buddhism",
+  "philology",
+  "iast",
+  "siddham",
+  "devanagari",
+  "chandas",
+  "meter",
+  "transliteration",
+  "digital-humanities",
+  "chinese-translation"
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Education",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Text Processing :: Linguistic",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/albert999919/buddhist-sanskrit-toolkit"
+Repository = "https://github.com/albert999919/buddhist-sanskrit-toolkit"
+Issues = "https://github.com/albert999919/buddhist-sanskrit-toolkit/issues"
+
+[project.scripts]
+bst = "buddhist_sanskrit_toolkit.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+buddhist_sanskrit_toolkit = ["data/*.json"]

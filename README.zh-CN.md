@@ -1,0 +1,87 @@
+# 梵典津梁 · Buddhist Sanskrit Toolkit
+
+[![CI](https://github.com/albert999919/buddhist-sanskrit-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/albert999919/buddhist-sanskrit-toolkit/actions/workflows/ci.yml)
+[![Python 3.10–3.14](https://img.shields.io/badge/python-3.10--3.14-blue.svg)](./pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+
+[English Documentation](./README.md)
+
+**梵典津梁（`buddhist-sanskrit-toolkit`，命令行简称 `bst`）** 是一套专为**研读与汉译梵文佛教原典**设计的零外部依赖 Python 计算文献学工具包与本地离线网页工作台。
+
+## 核心定位：与通用梵文转写库的区别
+
+国际现有的通用转写工具库（如 `Aksharamukha`、`indic-transliteration`）侧重于基础字符映射；**梵典津梁则专注于梵汉佛典校勘与翻译下游的核心文献学工序**：
+
+1. **大正藏书证唐宋译名规约审校（`bst term`）**：以 CBETA《大正藏》唐宋译本（玄奘、义净、善无畏、金刚智、不空、法护、施护等）实见译语为基准，内置 45 条分级名相与正字规则。实见（`attested`）条目附代表性大正藏书证（经名或 T 号），并与体例取舍（`style_preference`）及今拟直译（`modern_proposed`）显式区分标注；支持繁简汉字自动归一、跨词排除（如放行「无上师」「最上师」「智度母」「火供养」「嗡嗡」）、真言音写语境限定、梵汉对齐条件核查及同稿新旧译系一致性提示。
+2. **默认不伤英文与 Markdown 的 IAST 校订审校（`bst lint`）**：默认修复（`--fix`）仅执行安全的字符规范化（`ṁ` → `ṃ`、NFC 归一化），在中英梵混排文稿中自动保护代码块、链接、命令行参数、英文散文行与中文校记行，严格保持 CRLF / CR / LF 换行符与 UTF-8 BOM；尾音连声改写（`--fix-sandhi`）与复合词小写化（`--fix-case`）设为显式可选开关，支持 `--diff`、`--dry-run` 差异预览及不覆盖原备份的 `.bak` 机制。
+3. **五系文字同判的佛典偈颂测律（`bst meter`）**：支持 IAST、天城体、Unicode 悉昙体、Harvard-Kyoto 与 SLP1 五系输入（支持四句分写及两句一行半颂版式），覆盖室路迦（旧作输卢迦、首卢迦，Anuṣṭubh 正格 Pathyā 与四类 Vipulā 变格）、由三音步（`gaṇa`）公式生成的 21 种定格律、近生律（Upajāti）及八音步严密校验的圣者律（Āryā），提供佛教混合梵语宽容模式（`--bhs`）。
+4. **四槽同绑的零依赖 OpenXML `.docx` 对勘排版（`bst export`）**：无需安装第三方依赖，按字符区间切分字体并统一绑定 OpenXML 四字体槽（罗马字 `Times New Roman`、汉字与全角中文标点 `SimSun` 宋体、悉昙体 `Noto Sans Siddham`、天城体 `Noto Serif Devanagari`），支持 `[IAST]`、`[DEVA]`、`[SIDD]`、`[ZH]`、`[NOTE]` 显式轨道标签，保持原稿交错行序。
+
+## 安装与启动
+
+仅需 **Python 3.10 及以上版本**（纯标准库实现，零第三方运行时依赖）：
+
+```bash
+git clone https://github.com/albert999919/buddhist-sanskrit-toolkit.git
+cd buddhist-sanskrit-toolkit
+pip install -e .
+```
+
+### 方式一：本地离线网页工作台
+
+Windows 用户双击 `start_web_workbench.bat`，或在终端运行：
+
+```bash
+bst web
+```
+
+服务仅绑定本机 `http://127.0.0.1:8765/`（内置 Host/Origin 同源校验与 1MB 请求体保护），所有文稿全程在本地处理。
+
+### 方式二：命令行使用
+
+```bash
+# 1. 梵文五系与悉昙体互转（可选冠首加悉昙吉祥符 U+115C1）
+bst convert "oṃ maṇipadme hūṃ ||" -s iast -t siddham --siddham-sign
+
+# 2. IAST 审校与差异补丁预览
+bst lint -f examples/audit_demo_draft.md
+bst lint -f examples/audit_demo_draft.md --fix-sandhi --fix-case --diff
+
+# 3. 梵文偈颂测律（支持五种输入文字及 --bhs 混合梵语模式）
+bst meter -f examples/vajracchedika_meter.txt
+
+# 4. 唐宋译名规约审校（同时支持简体与繁体译稿）与查看完整规约表
+bst term -f examples/audit_demo_draft.md
+bst term --list
+
+# 5. 编译多轨（悉昙 + 天城 + IAST + 汉译 + 校记）多字体 Word 文档 (.docx) 或讲义 (.html)
+bst export -f examples/prajnaparamita_hrdaya.md -o out/心经梵汉对勘示例.docx --siddham-sign
+```
+
+## 字体安装与显示说明
+
+导出的 `.docx` 与 `.html` 通过标准字体名指定排版，不内嵌字库二进制文件。为获得完整显示效果，请确保本机装有以下字体：
+
+- **罗马字（IAST）**：`Times New Roman`（Windows / macOS 系统自带）
+- **中文汉字**：`宋体 (SimSun)`（Windows 系统自带）
+- **Unicode 悉昙体（`U+11580..U+115FF`）**：请安装开源字体 [Noto Sans Siddham](https://fonts.google.com/noto/specimen/Noto+Sans+Siddham)，否则 Word 会显示方框。
+- **天城体（`U+0900..U+097F`）**：推荐安装 [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari)（HTML 讲义在未装 Noto 时会自动回退至 Windows 自带的 `Nirmala UI`）。
+
+## 已知限制与编码约定
+
+1. **标准拼写往返范围**：小写标准梵文拼写在 IAST、天城体、悉昙体与 SLP1 之间可往返还原。大写拉丁字母经天城/悉昙往返后归为小写；天城体合体圣音 `ॐ`（`U+0950`）往返归一为 `oṃ`（`ओं`）；悉昙异体元音字形（`U+115D8..U+115DD`）回转归一为标准元音；ISO 15919 字符（`r̥`、`ē`、`ō`）在输入端单向归一为标准 IAST；Harvard-Kyoto（`hk`）在辅音后接 `lR` 时存在 `l + ṛ` 与 `ḷ` 的编码体系固有同形歧义。
+2. **行内英文括注与 `--fix-sandhi` 适用范围**：`convert_script` 自动保护反引号行内代码 `` `...` ``、网址与大正藏经号（如 `T08n0251`），梵文句内若夹杂普通拉丁英文括注请以反引号包裹以免被当作梵文音素转写；`bst lint` 默认修复模式不改动英文行，显式选配的 `--fix-sandhi` 仅建议用于纯梵文经文底本。
+3. **连续元音消歧约定（`aï` / `aü`）**：天城体或悉昙体中相邻独立元音 `a + i`、`a + u`（如 `प्रउग`、`अइ`）转写为 IAST 时采用校本通行的分音符 `praüga`、`aï`（HK 转写作 `pra:uga`、`a:i`），避免回转时误并为双元音 `ai`/`au`。
+4. **Unicode 悉昙区辅音后 `ḷ`/`ḹ` 约定**：现行 Unicode Siddham 码表中 `U+115B6` 与 `U+115B7` 两码位悬空未分配。遇辅音后接成音节辅音 `ḷ`/`ḹ`（如 `kḷpta`）时，本工具约定以「止音符 `U+115BF` + 独立元音 `U+11588`/`U+11589`」编码。
+5. **吠陀声调与罕见符号**：吠陀高低重音符、舌根音（jihvāmūlīya）与唇音（upadhmānīya）不在本工具古典与佛教梵语音素表内，转换时原样透传。
+6. **偈颂分行版式与校记行约定**：测律模块（`bst meter`）支持一句一行（四行分写）与半颂一行（两行分写）版式，逐句音节增减定位须以换行或句读（`|` / `||`）分隔（整首四句连写为单行且无句读时不自动切分）。以 `>` 起首的行视为校勘记（名相审校时自动跳过，排版导出时渲染为缩进校记段落）；学者若有特定译场体例需求，可通过 `--custom` 挂载自定义 JSON 规则。
+
+## 运行测试套件
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## 引用与许可
+
+学术引用信息见 [CITATION.cff](./CITATION.cff)。本项目采用 [MIT License](./LICENSE) 许可协议开源。

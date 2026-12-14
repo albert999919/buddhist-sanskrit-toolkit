@@ -1,0 +1,575 @@
+"""Zero-dependency OpenXML (.docx) and HTML multi-script exporter.
+
+Enforces consistent four-slot philological font bindings in generated Word documents:
+- Latin / IAST: ``Times New Roman``
+- Chinese (CJK & fullwidth punctuation): ``SimSun`` (宋体)
+- Unicode Siddham (U+11580..U+115FF): ``Noto Sans Siddham``
+- Devanāgarī (U+0900..U+097F): ``Noto Serif Devanagari``
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import html
+from pathlib import Path
+import re
+import unicodedata
+from xml.sax.saxutils import escape as xml_escape
+import zipfile
+
+from .linter import _classify_line_as_sanskrit
+from .translit import convert_script
+
+FONT_LATIN = "Times New Roman"
+FONT_CJK = "SimSun"
+FONT_SIDDHAM = "Noto Sans Siddham"
+FONT_DEVA = "Noto Serif Devanagari"
+
+SUPPORTED_EXPORT_EXTENSIONS = {".docx", ".html", ".htm"}
+
+# XML 1.0 illegal control characters and non-characters
+_ILLEGAL_XML_CHARS_RE = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
+)
+
+_CHINESE_PUNCT_CHARS = frozenset("“”‘’·…—–《》〈〉「」『』【】〔〕（）［］｛｝、。，；：！？")
+
+
+def sanitize_xml_text(text: str) -> str:
+    """Strip characters disallowed in well-formed XML 1.0 documents."""
+    return _ILLEGAL_XML_CHARS_RE.sub("", text)
+
+
+@dataclass(slots=True)
+class TextSegment:
+    script_class: str  # "latin" | "cjk" | "siddham" | "devanagari"
+    text: str
+
+
+@dataclass(slots=True)
+class TrackLine:
+    track: str  # "heading" | "siddham" | "devanagari" | "iast" | "chinese" | "note"
+    text: str
+
+
+@dataclass(slots=True)
+class CollationBlock:
+    heading: str = ""
+    lines: list[TrackLine] = field(default_factory=list)
+
+
+def _classify_char(ch: str) -> str | None:
+    """Classify a single character into a font script class, or None if script-neutral."""
+    if ch in (" ", "\t", "\u200c", "\u200d"):
+        return None
+    cp = ord(ch)
+    if 0x11580 <= cp <= 0x115FF:
+        return "siddham"
+    if 0x0900 <= cp <= 0x097F:
+        return "devanagari"
+    if (
+        ch in _CHINESE_PUNCT_CHARS
+        or (0x3000 <= cp <= 0x303F)
+        or (0x3400 <= cp <= 0x4DBF)
+        or (0x4E00 <= cp <= 0x9FFF)
+        or (0xF900 <= cp <= 0xFAFF)
+        or (0xFF00 <= cp <= 0xFFEF)
+        or (0x20000 <= cp <= 0x323AF)
+    ):
+        return "cjk"
+    if unicodedata.east_asian_width(ch) in ("W", "F"):
+        return "cjk"
+    return "latin"
+
+
+def segment_by_script(text: str) -> list[TextSegment]:
+    """Split mixed-script line into homogeneous script runs while keeping ZWJ/spaces attached."""
+    clean = sanitize_xml_text(text)
+    if not clean:
+        return []
+
+    first_cls = next((_classify_char(c) for c in clean if _classify_char(c) is not None), "latin")
+    segments: list[TextSegment] = []
+    curr_cls = first_cls
+    buf: list[str] = []
+
+    for ch in clean:
+        cls = _classify_char(ch)
+        eff_cls = curr_cls if cls is None else cls
+        if eff_cls == curr_cls or not buf:
+            curr_cls = eff_cls
+            buf.append(ch)
+        else:
+            segments.append(TextSegment(curr_cls, "".join(buf)))
+            curr_cls = eff_cls
+            buf = [ch]
+
+    if buf:
+        segments.append(TextSegment(curr_cls, "".join(buf)))
+    return segments
+
+
+_EXPLICIT_PREFIX_MAP = {
+    "iast": "iast",
+    "deva": "devanagari",
+    "sidd": "siddham",
+    "zh": "chinese",
+    "note": "note",
+}
+_EXPLICIT_PREFIX_RE = re.compile(r"^\[(iast|deva|sidd|zh|note)\]\s*(.*)$", re.IGNORECASE)
+
+
+def parse_collation_text(
+    text: str,
+    *,
+    auto_devanagari: bool = True,
+    auto_siddham: bool = True,
+    prepend_siddham_sign: bool = False,
+) -> list[CollationBlock]:
+    """Parse structured Markdown/plain-text Sanskrit-Chinese blocks while preserving line order.
+
+    Supports both LF and CRLF blank lines, optional explicit prefixes (``[IAST]``, ``[DEVA]``,
+    ``[SIDD]``, ``[ZH]``, ``[NOTE]``), and avoids misclassifying English prose lines as Sanskrit.
+    """
+    normalized = text.strip()
+    if not normalized:
+        return []
+
+    raw_blocks = [b.strip() for b in re.split(r"(?:\r?\n[ \t]*){2,}", normalized) if b.strip()]
+    blocks: list[CollationBlock] = []
+    siddham_sign_used = False
+
+    for rb in raw_blocks:
+        blk = CollationBlock()
+        raw_lines = [ln.strip() for ln in rb.splitlines() if ln.strip()]
+
+        # Pre-check if non-apparatus body lines already supply explicit Siddham or Devanagari tracks
+        body_probe_lines = [
+            ln
+            for ln in raw_lines
+            if not ln.startswith(("#", ">")) and not ln.lower().startswith("[note]")
+        ]
+        has_explicit_sidd = any(
+            ln.lower().startswith("[sidd]") or any(0x11580 <= ord(c) <= 0x115FF for c in ln)
+            for ln in body_probe_lines
+        )
+        has_explicit_deva = any(
+            ln.lower().startswith("[deva]")
+            or (any(0x0900 <= ord(c) <= 0x097F for c in ln) and not any(0x4E00 <= ord(c) <= 0x9FFF for c in ln))
+            for ln in body_probe_lines
+        )
+
+        for line in raw_lines:
+            if line.startswith("#"):
+                title = line.lstrip("#").strip()
+                blk.heading = f"{blk.heading} {title}".strip() if blk.heading else title
+                continue
+            if line.startswith(">"):
+                blk.lines.append(TrackLine("note", line.lstrip(">").strip()))
+                continue
+
+            m_pref = _EXPLICIT_PREFIX_RE.match(line)
+            if m_pref is not None:
+                track = _EXPLICIT_PREFIX_MAP[m_pref.group(1).lower()]
+                content = m_pref.group(2).strip()
+                if track == "iast":
+                    emit_sidd = auto_siddham and not has_explicit_sidd
+                    _append_iast_with_auto_tracks(
+                        blk,
+                        content,
+                        auto_devanagari=(auto_devanagari and not has_explicit_deva),
+                        auto_siddham=emit_sidd,
+                        use_sign=(prepend_siddham_sign and not siddham_sign_used),
+                    )
+                    if prepend_siddham_sign and emit_sidd:
+                        siddham_sign_used = True
+                else:
+                    blk.lines.append(TrackLine(track, content))
+                continue
+
+            classes = {_classify_char(c) for c in line if _classify_char(c) is not None}
+            if "siddham" in classes:
+                blk.lines.append(TrackLine("siddham", line))
+            elif "devanagari" in classes and "cjk" not in classes:
+                blk.lines.append(TrackLine("devanagari", line))
+            elif "cjk" in classes:
+                blk.lines.append(TrackLine("chinese", line))
+            elif _classify_line_as_sanskrit(line):
+                emit_sidd = auto_siddham and not has_explicit_sidd
+                _append_iast_with_auto_tracks(
+                    blk,
+                    line,
+                    auto_devanagari=(auto_devanagari and not has_explicit_deva),
+                    auto_siddham=emit_sidd,
+                    use_sign=(prepend_siddham_sign and not siddham_sign_used),
+                )
+                if prepend_siddham_sign and emit_sidd:
+                    siddham_sign_used = True
+            else:
+                # Non-Sanskrit Latin prose/metadata line: render in Latin font without transliterating
+                blk.lines.append(TrackLine("chinese", line))
+
+        blocks.append(blk)
+
+    return blocks
+
+
+def _append_iast_with_auto_tracks(
+    blk: CollationBlock,
+    iast_line: str,
+    *,
+    auto_devanagari: bool,
+    auto_siddham: bool,
+    use_sign: bool,
+) -> None:
+    if auto_siddham:
+        blk.lines.append(
+            TrackLine(
+                "siddham",
+                convert_script(iast_line, "iast", "siddham", prepend_siddham_sign=use_sign),
+            )
+        )
+    if auto_devanagari:
+        blk.lines.append(TrackLine("devanagari", convert_script(iast_line, "iast", "devanagari")))
+    blk.lines.append(TrackLine("iast", iast_line))
+
+
+def _build_run_xml(
+    seg: TextSegment,
+    *,
+    size_half_pts: int = 22,
+    bold: bool = False,
+    italic: bool = False,
+    color_hex: str = "1F2328",
+) -> str:
+    # Bind all four OpenXML font slots consistently per script class so Word CS/EastAsia slots never mismatch
+    if seg.script_class == "cjk":
+        font = FONT_CJK
+        lang = '<w:lang w:val="en-US" w:eastAsia="zh-CN"/>'
+        sz = size_half_pts
+    elif seg.script_class == "siddham":
+        font = FONT_SIDDHAM
+        lang = '<w:lang w:val="sa-IN" w:eastAsia="zh-CN" w:bidi="sa-IN"/>'
+        sz = size_half_pts + 6
+    elif seg.script_class == "devanagari":
+        font = FONT_DEVA
+        lang = '<w:lang w:val="sa-IN" w:eastAsia="zh-CN" w:bidi="sa-IN"/>'
+        sz = size_half_pts + 2
+    else:
+        font = FONT_LATIN
+        lang = '<w:lang w:val="en-US" w:eastAsia="zh-CN"/>'
+        sz = size_half_pts
+
+    rfonts = f'<w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:eastAsia="{font}" w:cs="{font}"/>'
+    b_xml = "<w:b/><w:bCs/>" if bold else ""
+    i_xml = "<w:i/>" if (italic and seg.script_class == "latin") else ""
+    escaped = xml_escape(seg.text)
+    return (
+        f"<w:r>"
+        f"<w:rPr>{rfonts}{b_xml}{i_xml}"
+        f'<w:color w:val="{color_hex}"/>'
+        f'<w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/>'
+        f"{lang}"
+        f"</w:rPr>"
+        f'<w:t xml:space="preserve">{escaped}</w:t>'
+        f"</w:r>"
+    )
+
+
+def _build_paragraph_xml(
+    text: str,
+    *,
+    size_half_pts: int = 22,
+    bold: bool = False,
+    italic: bool = False,
+    color_hex: str = "1F2328",
+    space_before: int = 40,
+    space_after: int = 80,
+    left_indent: int = 0,
+    bottom_border: bool = False,
+) -> str:
+    # ECMA-376 CT_PPrBase strict element sequence: pBdr -> spacing -> ind
+    p_bdr = (
+        '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="C8B89A"/></w:pBdr>'
+        if bottom_border
+        else ""
+    )
+    spacing = f'<w:spacing w:before="{space_before}" w:after="{space_after}" w:line="320" w:lineRule="auto"/>'
+    ind = f'<w:ind w:left="{left_indent}"/>' if left_indent > 0 else ""
+    runs = "".join(
+        _build_run_xml(
+            seg,
+            size_half_pts=size_half_pts,
+            bold=bold,
+            italic=italic,
+            color_hex=color_hex,
+        )
+        for seg in segment_by_script(text)
+    )
+    return f"<w:p><w:pPr>{p_bdr}{spacing}{ind}</w:pPr>{runs}</w:p>"
+
+
+def export_docx(
+    text: str,
+    output_path: str | Path,
+    *,
+    title: str = "梵汉佛典对勘译稿",
+    auto_devanagari: bool = True,
+    auto_siddham: bool = True,
+    prepend_siddham_sign: bool = False,
+) -> Path:
+    """Compile Sanskrit-Chinese collation text into a native multi-font OpenXML .docx file."""
+    out = Path(output_path)
+    if out.suffix.lower() != ".docx":
+        raise ValueError(f"export_docx requires a '.docx' output extension, got '{out.suffix}'.")
+
+    blocks = parse_collation_text(
+        text,
+        auto_devanagari=auto_devanagari,
+        auto_siddham=auto_siddham,
+        prepend_siddham_sign=prepend_siddham_sign,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    paragraphs: list[str] = []
+    if title:
+        paragraphs.append(
+            _build_paragraph_xml(
+                title,
+                size_half_pts=32,
+                bold=True,
+                color_hex="1B365D",
+                space_before=0,
+                space_after=240,
+                bottom_border=True,
+            )
+        )
+
+    for blk in blocks:
+        if blk.heading:
+            paragraphs.append(
+                _build_paragraph_xml(
+                    blk.heading,
+                    size_half_pts=26,
+                    bold=True,
+                    color_hex="2C4A3E",
+                    space_before=200,
+                    space_after=80,
+                )
+            )
+        for tl in blk.lines:
+            if tl.track == "siddham":
+                paragraphs.append(
+                    _build_paragraph_xml(tl.text, size_half_pts=24, color_hex="3B2314", space_before=40, space_after=40)
+                )
+            elif tl.track == "devanagari":
+                paragraphs.append(
+                    _build_paragraph_xml(tl.text, size_half_pts=22, color_hex="4A3728", space_before=20, space_after=40)
+                )
+            elif tl.track == "iast":
+                paragraphs.append(
+                    _build_paragraph_xml(
+                        tl.text, size_half_pts=22, italic=True, color_hex="1B365D", space_before=20, space_after=60
+                    )
+                )
+            elif tl.track == "note":
+                paragraphs.append(
+                    _build_paragraph_xml(
+                        f"【校记】{tl.text}",
+                        size_half_pts=19,
+                        color_hex="57606A",
+                        space_before=20,
+                        space_after=80,
+                        left_indent=360,
+                    )
+                )
+            else:
+                paragraphs.append(
+                    _build_paragraph_xml(tl.text, size_half_pts=23, color_hex="111111", space_before=40, space_after=80)
+                )
+
+    body_xml = "".join(paragraphs)
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body_xml}"
+        "<w:sectPr>"
+        '<w:pgSz w:w="11906" w:h="16838"/>'
+        '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" '
+        'w:header="720" w:footer="720" w:gutter="0"/>'
+        "</w:sectPr>"
+        "</w:body></w:document>"
+    )
+
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        '<Override PartName="/word/styles.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+        "</Types>"
+    )
+
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        'Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+
+    doc_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+        'Target="styles.xml"/>'
+        "</Relationships>"
+    )
+
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:docDefaults><w:rPrDefault><w:rPr>"
+        f'<w:rFonts w:ascii="{FONT_LATIN}" w:hAnsi="{FONT_LATIN}" '
+        f'w:eastAsia="{FONT_CJK}" w:cs="{FONT_LATIN}"/>'
+        '<w:sz w:val="22"/><w:szCs w:val="22"/>'
+        "</w:rPr></w:rPrDefault></w:docDefaults>"
+        "</w:styles>"
+    )
+
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", rels_xml)
+        zf.writestr("word/_rels/document.xml.rels", doc_rels_xml)
+        zf.writestr("word/styles.xml", styles_xml)
+        zf.writestr("word/document.xml", document_xml)
+
+    return out
+
+
+def export_html(
+    text: str,
+    output_path: str | Path,
+    *,
+    title: str = "梵汉佛典对勘译稿",
+    auto_devanagari: bool = True,
+    auto_siddham: bool = True,
+    prepend_siddham_sign: bool = False,
+) -> Path:
+    """Export Sanskrit-Chinese collation text into a self-contained scholarly HTML document."""
+    out = Path(output_path)
+    if out.suffix.lower() not in (".html", ".htm"):
+        raise ValueError(f"export_html requires an '.html' or '.htm' extension, got '{out.suffix}'.")
+
+    blocks = parse_collation_text(
+        text,
+        auto_devanagari=auto_devanagari,
+        auto_siddham=auto_siddham,
+        prepend_siddham_sign=prepend_siddham_sign,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    clean_title = sanitize_xml_text(title)
+    cards: list[str] = []
+    for blk in blocks:
+        parts: list[str] = ['<section class="stanza">']
+        if blk.heading:
+            parts.append(f"<h2>{html.escape(sanitize_xml_text(blk.heading))}</h2>")
+        for tl in blk.lines:
+            safe_txt = html.escape(sanitize_xml_text(tl.text))
+            if tl.track == "siddham":
+                parts.append(f'<div class="siddham">{safe_txt}</div>')
+            elif tl.track == "devanagari":
+                parts.append(f'<div class="deva">{safe_txt}</div>')
+            elif tl.track == "iast":
+                parts.append(f'<div class="iast">{safe_txt}</div>')
+            elif tl.track == "note":
+                parts.append(f'<div class="note">【校记】{safe_txt}</div>')
+            else:
+                parts.append(f'<div class="zh">{safe_txt}</div>')
+        parts.append("</section>")
+        cards.append("\n".join(parts))
+
+    doc = f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{html.escape(clean_title)}</title>
+<style>
+  body {{
+    max-width: 900px;
+    margin: 2.5rem auto;
+    padding: 0 1.5rem;
+    background: #FAF8F5;
+    color: #1F2328;
+    line-height: 1.75;
+    font-family: "Times New Roman", "SimSun", "Songti SC", serif;
+  }}
+  h1 {{
+    font-family: "SimSun", "Songti SC", serif;
+    color: #1B365D;
+    border-bottom: 2px solid #C8B89A;
+    padding-bottom: 0.6rem;
+  }}
+  .stanza {{
+    background: #FFFFFF;
+    border: 1px solid #E6DFD3;
+    border-radius: 6px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+  }}
+  .stanza h2 {{
+    margin-top: 0;
+    font-size: 1.15rem;
+    color: #2C4A3E;
+  }}
+  .siddham {{
+    font-family: "Noto Sans Siddham", sans-serif;
+    font-size: 1.45rem;
+    color: #3B2314;
+    margin: 0.2rem 0;
+  }}
+  .deva {{
+    font-family: "Noto Serif Devanagari", "Nirmala UI", serif;
+    font-size: 1.2rem;
+    color: #4A3728;
+    margin: 0.2rem 0;
+  }}
+  .iast {{
+    font-family: "Times New Roman", serif;
+    font-style: italic;
+    font-size: 1.08rem;
+    color: #1B365D;
+    margin: 0.25rem 0 0.5rem;
+  }}
+  .zh {{
+    font-family: "SimSun", "Songti SC", serif;
+    font-size: 1.12rem;
+    color: #111111;
+    margin: 0.35rem 0;
+  }}
+  .note {{
+    font-family: "SimSun", "Songti SC", serif;
+    font-size: 0.94rem;
+    color: #57606A;
+    border-left: 3px solid #C8B89A;
+    padding-left: 0.75rem;
+    margin-top: 0.5rem;
+  }}
+</style>
+</head>
+<body>
+<h1>{html.escape(clean_title)}</h1>
+{"".join(cards)}
+</body>
+</html>
+"""
+    out.write_text(doc, encoding="utf-8")
+    return out

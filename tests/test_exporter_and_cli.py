@@ -1,0 +1,173 @@
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+
+from buddhist_sanskrit_toolkit.cli import main
+from buddhist_sanskrit_toolkit.exporter import export_docx, export_html, parse_collation_text
+from buddhist_sanskrit_toolkit.web import ThreadingHTTPServer, WorkbenchHandler, _parse_bool
+
+W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+class TestExporterWebAndCLI(unittest.TestCase):
+    def test_docx_openxml_element_order_four_slot_fonts_and_xml_sanitization(self) -> None:
+        sample = (
+            "# 心经对勘节选\r\n\r\n"
+            "tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||\r\n"
+            "“即说咒曰”：揭帝·揭帝\x00\x08\x1f……\r\n"
+            "> 校记：测试非法控制字符剥离与中文弯引号归入宋体。\r\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            docx_path = export_docx(sample, Path(tmp) / "test.docx", prepend_siddham_sign=True)
+            with zipfile.ZipFile(docx_path, "r") as zf:
+                doc_xml = zf.read("word/document.xml").decode("utf-8")
+
+            root = ET.fromstring(doc_xml)
+            for ppr in root.iter(f"{W_NS}pPr"):
+                tags = [child.tag.split("}")[-1] for child in list(ppr)]
+                if "spacing" in tags and "ind" in tags:
+                    self.assertLess(tags.index("spacing"), tags.index("ind"))
+
+            self.assertIn(
+                'w:ascii="Noto Serif Devanagari" w:hAnsi="Noto Serif Devanagari" '
+                'w:eastAsia="Noto Serif Devanagari" w:cs="Noto Serif Devanagari"',
+                doc_xml,
+            )
+            self.assertIn('w:eastAsia="SimSun"', doc_xml)
+            self.assertIn('w:ascii="Times New Roman"', doc_xml)
+
+            html_path = export_html(sample, Path(tmp) / "test.html")
+            self.assertIn("揭帝", html_path.read_text(encoding="utf-8"))
+
+    def test_explicit_4char_zh_prefix_and_crlf_interleaved_order(self) -> None:
+        tagged = "[IAST] namo buddhāya |\r\n[ZH] 归命佛陀。\r\n[NOTE] 显式标签测试。"
+        blocks = parse_collation_text(tagged, auto_devanagari=False, auto_siddham=False)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual([(t.track, t.text) for t in blocks[0].lines], [
+            ("iast", "namo buddhāya |"),
+            ("chinese", "归命佛陀。"),
+            ("note", "显式标签测试。"),
+        ])
+
+        # Note line containing a Siddham glyph must not suppress body auto-Siddham generation
+        note_sidd = "[NOTE] 校记引𑖀字\n[IAST] namo buddhāya |"
+        blk_ns = parse_collation_text(note_sidd, auto_devanagari=True, auto_siddham=True)
+        self.assertEqual([t.track for t in blk_ns[0].lines], ["note", "siddham", "devanagari", "iast"])
+
+    def test_cli_bom_preservation_non_overwriting_bak_and_bad_custom_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            draft = Path(tmp) / "draft.txt"
+            orig_bytes = b"\xef\xbb\xbfeva\xe1\xb9\x81\rmay\xc4\x81 |\r\n"  # UTF-8 BOM + standalone \r + CRLF
+            draft.write_bytes(orig_bytes)
+
+            # First --in-place creates .bak with original bytes and preserves BOM + standalone \r + CRLF
+            self.assertEqual(main(["lint", "-f", str(draft), "--in-place"]), 0)
+            bak = Path(tmp) / "draft.txt.bak"
+            self.assertEqual(bak.read_bytes(), orig_bytes)
+            first_fixed = draft.read_bytes()
+            self.assertTrue(first_fixed.startswith(b"\xef\xbb\xbf"))
+            self.assertIn(b"eva\xe1\xb9\x83\rmay\xc4\x81 |\r\n", first_fixed)
+
+            # Second --in-place (after injecting another ṁ) must NOT overwrite original .bak!
+            draft.write_bytes(b"\xef\xbb\xbfo\xe1\xb9\x81 |\r\n")
+            self.assertEqual(main(["lint", "-f", str(draft), "--in-place"]), 0)
+            self.assertEqual(bak.read_bytes(), orig_bytes)
+
+            # Bad custom terminology schema (string instead of list / invalid regex) returns exit code 2
+            bad_rules = Path(tmp) / "bad_rules.json"
+            bad_rules.write_text(
+                json.dumps([{
+                    "id": "X1",
+                    "sanskrit_iast": "x",
+                    "sanskrit_patterns": ["[unclosed"],
+                    "preferred_zh": "甲",
+                    "accepted_zh": ["甲"],
+                    "forbidden_zh": ["乙"],
+                    "severity": "warning",
+                    "rationale_zh": "a",
+                    "rationale_en": "b",
+                }]),
+                encoding="utf-8",
+            )
+            self.assertEqual(main(["term", "测试", "--custom", str(bad_rules)]), 2)
+
+            self.assertEqual(main(["export", "-f", str(draft), "-o", str(Path(tmp) / "bad.pdf")]), 2)
+            self.assertEqual(main(["lint", "-f", str(Path(tmp) / "missing.txt")]), 2)
+            # Passing a directory or out-of-range port cleanly returns exit code 2
+            self.assertEqual(main(["lint", "-f", str(tmp)]), 2)
+            self.assertEqual(main(["web", "--port", "65536", "--no-browser"]), 2)
+
+    def test_web_security_host_origin_and_boolean_parsing(self) -> None:
+        self.assertFalse(_parse_bool("false", True))
+        self.assertTrue(_parse_bool("true", False))
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), WorkbenchHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/api/rules", headers={"Host": "evil.example.com"})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 403)
+            conn.close()
+
+            conn2 = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn2.request(
+                "POST",
+                "/api/lint",
+                body=b'{"text":"dharmam |"}',
+                headers={
+                    "Host": f"127.0.0.1:{port}",
+                    "Content-Type": "application/json",
+                    "Origin": "https://evil.example.com",
+                },
+            )
+            resp2 = conn2.getresponse()
+            resp2.read()
+            self.assertEqual(resp2.status, 403)
+            conn2.close()
+
+            conn3 = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn3.request(
+                "POST",
+                "/api/lint",
+                body='{"text":"evaṃ |", "apply_fix": "false"}'.encode("utf-8"),
+                headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"},
+            )
+            resp3 = conn3.getresponse()
+            body3 = resp3.read().decode("utf-8")
+            self.assertEqual(resp3.status, 200)
+            self.assertNotIn("fixed_text", body3)
+            self.assertIn('"truncated": false', body3)
+            conn3.close()
+
+            # Different localhost port Origin must also be rejected as cross-origin
+            conn4 = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn4.request(
+                "POST",
+                "/api/lint",
+                body=b'{"text":"dharmam |"}',
+                headers={
+                    "Host": f"127.0.0.1:{port}",
+                    "Content-Type": "application/json",
+                    "Origin": f"http://127.0.0.1:{port + 1}",
+                },
+            )
+            resp4 = conn4.getresponse()
+            resp4.read()
+            self.assertEqual(resp4.status, 403)
+            conn4.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

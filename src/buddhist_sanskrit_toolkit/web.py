@@ -1,0 +1,746 @@
+"""Zero-dependency local scholarly web workbench for Buddhist Sanskrit Toolkit."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import tempfile
+import webbrowser
+
+from .exporter import export_docx, export_html
+from .linter import fix_iast, lint_iast
+from .meter import analyze_verse
+from .terminology import audit_terminology, load_terminology
+from .translit import SUPPORTED_SCRIPTS, convert_script
+
+MAX_BODY_BYTES = 1_048_576  # 1 MiB request payload ceiling
+MAX_RESULT_ITEMS = 500
+ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+
+def _parse_bool(value: object, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off", ""):
+            return False
+    raise ValueError(f"Invalid boolean parameter value: {value!r}")
+
+
+WORKBENCH_HTML = r"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>梵典津梁 · Buddhist Sanskrit Toolkit</title>
+<style>
+  :root {
+    --bg: #F8F5EE;
+    --card: #FFFFFF;
+    --ink: #1F2328;
+    --muted: #5C636E;
+    --primary: #1B365D;
+    --accent: #7D4E2D;
+    --border: #DFD7C8;
+    --err: #B42318;
+    --warn: #B54708;
+    --ok: #067647;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Times New Roman", "SimSun", "Songti SC", serif;
+    line-height: 1.65;
+  }
+  header {
+    background: var(--primary);
+    color: #FDFBF7;
+    padding: 1.15rem 2rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid #C8B89A;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.38rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+  }
+  header .sub {
+    font-size: 0.92rem;
+    opacity: 0.88;
+  }
+  main {
+    max-width: 1120px;
+    margin: 1.5rem auto 3rem;
+    padding: 0 1.25rem;
+  }
+  .tabs {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.2rem;
+  }
+  .tab-btn {
+    padding: 0.55rem 1.1rem;
+    border: 1px solid var(--border);
+    background: #EFEAE0;
+    color: var(--ink);
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.98rem;
+    font-family: inherit;
+  }
+  .tab-btn.active {
+    background: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+  }
+  .panel {
+    display: none;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.4rem;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+  }
+  .panel.active { display: block; }
+  textarea {
+    width: 100%;
+    min-height: 145px;
+    padding: 0.75rem;
+    font-size: 1.04rem;
+    font-family: "Times New Roman", "SimSun", serif;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: #FCFBF9;
+    resize: vertical;
+  }
+  .controls {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 0.85rem 0;
+  }
+  select, input[type="text"] {
+    padding: 0.42rem 0.65rem;
+    font-size: 0.96rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: inherit;
+  }
+  button.action {
+    padding: 0.48rem 1.1rem;
+    background: var(--primary);
+    color: #FFF;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.96rem;
+    font-family: inherit;
+  }
+  button.accent-btn {
+    background: var(--accent);
+  }
+  .result-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.8rem;
+    margin-top: 1rem;
+  }
+  .box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.8rem 1rem;
+    background: #FAF8F4;
+  }
+  .box.err-box {
+    border-color: var(--err);
+    color: var(--err);
+    background: #FEF3F2;
+  }
+  .box-label {
+    font-size: 0.86rem;
+    color: var(--muted);
+    margin-bottom: 0.25rem;
+    font-weight: 700;
+  }
+  .siddham-out {
+    font-family: "Noto Sans Siddham", sans-serif;
+    font-size: 1.5rem;
+    color: #3B2314;
+    word-break: break-word;
+  }
+  .deva-out {
+    font-family: "Noto Serif Devanagari", "Nirmala UI", serif;
+    font-size: 1.25rem;
+    color: #4A3728;
+  }
+  .mono-out {
+    font-family: "Times New Roman", monospace;
+    font-size: 1.08rem;
+    white-space: pre-wrap;
+  }
+  .badge {
+    display: inline-block;
+    padding: 0.12rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #FFF;
+    margin-right: 0.45rem;
+  }
+  .badge.error { background: var(--err); }
+  .badge.warning { background: var(--warn); }
+  .badge.info { background: var(--primary); }
+  .badge.ok { background: var(--ok); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.8rem;
+    font-size: 0.95rem;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 0.5rem 0.65rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #F1ECE1; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>梵典津梁 · Buddhist Sanskrit Toolkit</h1>
+    <div class="sub">梵文五系与悉昙互转 · IAST 校订审校 · 佛典偈颂测律 · 唐宋译名规约与多字体 Word 排版（纯本地离线运行）</div>
+  </div>
+</header>
+<main>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('translit', this)">1. 梵文与悉昙五系互转</button>
+    <button class="tab-btn" onclick="switchTab('lint', this)">2. IAST 学术校订审校</button>
+    <button class="tab-btn" onclick="switchTab('meter', this)">3. 佛典偈颂测律</button>
+    <button class="tab-btn" onclick="switchTab('term', this)">4. 唐宋译名规约与多字体导出</button>
+  </div>
+
+  <!-- Tab 1: Transliteration -->
+  <section id="tab-translit" class="panel active">
+    <textarea id="tr-input">namo bhagavatyai āryaprajñāpāramitāyai || tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||</textarea>
+    <div class="controls">
+      <label>输入源文字 / Source:
+        <select id="tr-source">
+          <option value="iast" selected>IAST (国际梵文罗马转写)</option>
+          <option value="devanagari">Devanāgarī (天城体)</option>
+          <option value="siddham">Siddham (Unicode 悉昙体)</option>
+          <option value="hk">Harvard-Kyoto (HK)</option>
+          <option value="slp1">SLP1 (科隆词典标准)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="tr-sign" checked> 悉昙冠首加吉祥符 (𑗁)</label>
+      <button class="action" onclick="runTranslit()">立即转换 / Convert All</button>
+    </div>
+    <div id="tr-results" class="result-grid"></div>
+  </section>
+
+  <!-- Tab 2: IAST Linter -->
+  <section id="tab-lint" class="panel">
+    <textarea id="lt-input">evaṁ śrutaṃ｜bhagavān āha |
+buddham śaraṇam gacchāmi | dharmaṃ āryaṃ | oṃ āḥ hūṃ ||</textarea>
+    <div class="controls">
+      <label><input type="checkbox" id="lt-bija" checked> 豁免真言种子字尾音</label>
+      <label><input type="checkbox" id="lt-sandhi"> 修复时同步改写尾音连声 (-m/-ṃ)</label>
+      <label><input type="checkbox" id="lt-case"> 修复时同步小写化复合词中段</label>
+      <button class="action" onclick="runLint(false)">审校检测 / Audit IAST</button>
+      <button class="action accent-btn" onclick="runLint(true)">审校并生成修复稿 / Audit & Fix</button>
+    </div>
+    <div id="lt-results"></div>
+  </section>
+
+  <!-- Tab 3: Meter Analyzer -->
+  <section id="tab-meter" class="panel">
+    <textarea id="mt-input">tārakā timiraṃ dīpo māyāvaśyāya budbudam |
+svapnaṃ ca vidyud abhraṃ ca evaṃ draṣṭavya saṃskṛtam ||</textarea>
+    <div class="controls">
+      <label>输入文字体系:
+        <select id="mt-script">
+          <option value="iast" selected>IAST</option>
+          <option value="devanagari">Devanāgarī</option>
+          <option value="siddham">Siddham</option>
+          <option value="hk">Harvard-Kyoto</option>
+          <option value="slp1">SLP1</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="mt-bhs"> 佛教混合梵语宽容模式 (BHS Mode)</label>
+      <button class="action" onclick="runMeter()">测律检验 / Analyze Chandas</button>
+    </div>
+    <div id="mt-results"></div>
+  </section>
+
+  <!-- Tab 4: Tang-Song Terminology & Docx Export -->
+  <section id="tab-term" class="panel">
+    <textarea id="tm-input"># 审校测试样句（Synthetic Audit Sample）
+
+namo bhagavate vajrasattvāya | oṃ vajrācārya mahāmudrāṃ maṇḍale darśaya svāhā ||
+嗡！出有坏金刚勇识告金刚上师言：于坛城中结大手印，修火供，礼敬度母与空行母。
+> 注：本段为人工构造之审校测试例句，点击下方按钮即可对照大正藏唐宋译经文证核查名相，或导出多字体绑定的 Word 文档。</textarea>
+    <div class="controls">
+      <input type="text" id="tm-title" value="梵汉佛典对勘译稿" placeholder="导出文档标题">
+      <label><input type="checkbox" id="tm-deva" checked> 自动配天城体轨</label>
+      <label><input type="checkbox" id="tm-sidd" checked> 自动配悉昙体轨</label>
+      <button class="action" onclick="runTermAudit()">唐宋译名审校 / Audit Terminology</button>
+      <button class="action accent-btn" onclick="downloadExport('docx')">导出多字体 Word (.docx)</button>
+      <button class="action accent-btn" onclick="downloadExport('html')">导出离线讲义 (.html)</button>
+      <button class="tab-btn" onclick="loadRuleTable()">查看内置唐宋译名规约总表</button>
+    </div>
+    <div id="tm-results"></div>
+  </section>
+</main>
+
+<script>
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function renderError(elId, msg) {
+  document.getElementById(elId).innerHTML = `<div class="box err-box"><b>请求错误：</b>${esc(msg)}</div>`;
+}
+function switchTab(name, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+async function postJSON(url, payload) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || data.error) {
+    throw new Error(data.error || ('HTTP ' + res.status));
+  }
+  return data;
+}
+async function runTranslit() {
+  try {
+    const text = document.getElementById('tr-input').value;
+    const source = document.getElementById('tr-source').value;
+    const sign = document.getElementById('tr-sign').checked;
+    const data = await postJSON('/api/translit', {text, source, prepend_siddham_sign: sign});
+    document.getElementById('tr-results').innerHTML = `
+      <div class="box"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div class="siddham-out">${esc(data.siddham)}</div></div>
+      <div class="box"><div class="box-label">天城体 (Devanāgarī)</div><div class="deva-out">${esc(data.devanagari)}</div></div>
+      <div class="box"><div class="box-label">标准 IAST</div><div class="mono-out">${esc(data.iast)}</div></div>
+      <div class="box"><div class="box-label">Harvard-Kyoto (HK)</div><div class="mono-out">${esc(data.hk)}</div></div>
+      <div class="box"><div class="box-label">SLP1 (Cologne Lexicon)</div><div class="mono-out">${esc(data.slp1)}</div></div>
+    `;
+  } catch (e) { renderError('tr-results', e.message); }
+}
+async function runLint(applyFix) {
+  try {
+    const text = document.getElementById('lt-input').value;
+    const exempt = document.getElementById('lt-bija').checked;
+    const fixSandhi = document.getElementById('lt-sandhi').checked;
+    const fixCase = document.getElementById('lt-case').checked;
+    const data = await postJSON('/api/lint', {
+      text,
+      exempt_mantra_bija: exempt,
+      apply_fix: applyFix,
+      fix_sandhi: fixSandhi,
+      lowercase_compounds: fixCase
+    });
+    let html = '';
+    if (applyFix && data.fixed_text !== undefined) {
+      html += `<div class="box" style="margin-bottom:0.9rem"><div class="box-label">修复后 IAST 文本</div><div class="mono-out">${esc(data.fixed_text)}</div></div>`;
+    }
+    if (data.truncated) {
+      html += `<div class="box" style="margin-bottom:0.75rem;border-color:#F79009"><b>截断提示：</b>共检出 ${data.total_count} 条记录，网页端仅展示前 ${data.issues.length} 条；长篇全量报告请使用命令行 <code>bst lint</code>。</div>`;
+    }
+    if (!data.issues.length) {
+      html += `<div class="box"><span class="badge ok">PASS</span>未检出 IAST 变音符与连声提示。</div>`;
+    } else {
+      html += `<table><thead><tr><th>级别</th><th>规则</th><th>位置</th><th>检出词</th><th>校订说明与建议</th></tr></thead><tbody>`;
+      for (const it of data.issues) {
+        html += `<tr>
+          <td><span class="badge ${esc(it.severity)}">${esc(it.severity.toUpperCase())}</span></td>
+          <td>${esc(it.rule_id)}</td>
+          <td>行 ${it.line} : 列 ${it.column}</td>
+          <td class="mono-out">${esc(it.token)}</td>
+          <td>${esc(it.message_zh)}${it.suggestion ? '<br><b>参考改为：</b><code>' + esc(it.suggestion) + '</code>' : ''}</td>
+        </tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    document.getElementById('lt-results').innerHTML = html;
+  } catch (e) { renderError('lt-results', e.message); }
+}
+async function runMeter() {
+  try {
+    const text = document.getElementById('mt-input').value;
+    const script = document.getElementById('mt-script').value;
+    const bhs = document.getElementById('mt-bhs').checked;
+    const data = await postJSON('/api/meter', {text, source_script: script, bhs_mode: bhs});
+    const badgeCls = data.is_valid ? 'ok' : 'warning';
+    let html = `<div class="box"><span class="badge ${badgeCls}">${data.is_valid ? '合律 VALID' : '待核 CHECK'}</span>
+      <b>识别结果：</b>${esc(data.meter_name_zh)} (<code>${esc(data.meter_name)}</code>)</div>`;
+    if (data.collation_warnings_zh && data.collation_warnings_zh.length) {
+      html += `<div class="box" style="margin-top:0.75rem;border-color:#F79009"><b>格律与对勘核查提示：</b><ul>`
+        + data.collation_warnings_zh.map(w => `<li>${esc(w)}</li>`).join('') + `</ul></div>`;
+    }
+    if (data.truncated) {
+      html += `<div class="box" style="margin-top:0.75rem;border-color:#F79009"><b>截断提示：</b>共切分 ${data.total_count} 句，当前展示前 ${data.padas.length} 句。</div>`;
+    }
+    html += `<table><thead><tr><th>句序 (Pāda)</th><th>转写与阿叉罗分音</th><th>音节数 / 摩多</th><th>轻重音谱 (⏑ 轻 / — 重)</th><th>判定说明</th></tr></thead><tbody>`;
+    for (const p of data.padas) {
+      const sylBreak = p.syllables.map(s => `${esc(s.text)}(${s.symbol})`).join(' · ');
+      html += `<tr>
+        <td>第 ${p.index} 句</td>
+        <td class="mono-out">${esc(p.raw_text)}<br><small style="color:#5C636E">${sylBreak}</small></td>
+        <td>${p.syllable_count} 音节 / ${p.matra_total} 摩多</td>
+        <td class="mono-out">${esc(p.symbols)}</td>
+        <td>${p.notes_zh.map(esc).join('<br>')}</td>
+      </tr>`;
+    }
+    html += `</tbody></table>`;
+    document.getElementById('mt-results').innerHTML = html;
+  } catch (e) { renderError('mt-results', e.message); }
+}
+async function runTermAudit() {
+  try {
+    const text = document.getElementById('tm-input').value;
+    const data = await postJSON('/api/term', {text});
+    let html = '';
+    if (!data.matches.length) {
+      html = `<div class="box"><span class="badge ok">PASS</span>译稿契合内置唐宋译名规约，未见待核查词条。</div>`;
+    } else {
+      if (data.truncated) {
+        html += `<div class="box" style="margin-bottom:0.75rem;border-color:#F79009"><b>截断提示：</b>共检出 ${data.total_count} 条结果，网页端展示前 ${data.matches.length} 条；完整报告请使用命令行 <code>bst term</code>。</div>`;
+      }
+      html += `<table><thead><tr><th>级别</th><th>位置</th><th>检出项</th><th>推荐定名</th><th>梵文原语</th><th>大正藏书证与规约说明</th></tr></thead><tbody>`;
+      for (const m of data.matches) {
+        html += `<tr>
+          <td><span class="badge ${esc(m.severity)}">${esc(m.severity.toUpperCase())}</span></td>
+          <td>行 ${m.line}:${m.column}</td>
+          <td><b>${esc(m.matched_text)}</b></td>
+          <td style="color:#067647;font-weight:700">${esc(m.preferred_zh)}</td>
+          <td class="mono-out">${esc(m.sanskrit_iast)}</td>
+          <td>${esc(m.message_zh)}</td>
+        </tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    document.getElementById('tm-results').innerHTML = html;
+  } catch (e) { renderError('tm-results', e.message); }
+}
+async function loadRuleTable() {
+  try {
+    const res = await fetch('/api/rules');
+    const data = await res.json();
+    let html = `<table><thead><tr><th>编号 / 层级</th><th>梵文原语 (IAST)</th><th>推荐定名</th><th>排查词</th><th>大正藏书证与说明</th></tr></thead><tbody>`;
+    for (const r of data.rules) {
+      html += `<tr>
+        <td>${esc(r.rule_id)}<br><small>${esc(r.period)} / ${esc(r.attestation)}</small></td>
+        <td class="mono-out">${esc(r.sanskrit_iast)}</td>
+        <td style="color:#067647;font-weight:700">${esc(r.preferred_zh)}</td>
+        <td style="color:#B42318">${esc(r.forbidden_zh.join('、'))}</td>
+        <td><b>${esc(r.citation)}</b><br>${esc(r.rationale_zh)}</td>
+      </tr>`;
+    }
+    html += `</tbody></table>`;
+    document.getElementById('tm-results').innerHTML = html;
+  } catch (e) { renderError('tm-results', e.message); }
+}
+async function downloadExport(fmt) {
+  try {
+    const payload = {
+      text: document.getElementById('tm-input').value,
+      title: document.getElementById('tm-title').value || '梵汉佛典对勘译稿',
+      auto_devanagari: document.getElementById('tm-deva').checked,
+      auto_siddham: document.getElementById('tm-sidd').checked,
+      format: fmt
+    };
+    const res = await fetch('/api/export', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || ('HTTP ' + res.status));
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (payload.title.replace(/[\\/:*?"<>|]/g, '_') || 'collation') + '.' + fmt;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) { renderError('tm-results', e.message); }
+}
+window.addEventListener('DOMContentLoaded', () => { runTranslit(); });
+</script>
+</body>
+</html>
+"""
+
+
+class WorkbenchHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def _drain_small_body_before_reject(self) -> None:
+        try:
+            clen = int(self.headers.get("Content-Length", "0"))
+            if 0 < clen <= MAX_BODY_BYTES:
+                self.rfile.read(clen)
+        except Exception:
+            pass
+
+    def _send_json(self, data: object, status: int = HTTPStatus.OK, close_conn: bool = False) -> None:
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        if close_conn:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _verify_local_host_and_origin(self, is_post: bool = False) -> bool:
+        """Prevent DNS-rebinding and cross-origin drive-by POST requests."""
+        host_hdr = self.headers.get("Host", "").strip().lower()
+        if host_hdr.startswith("["):
+            host_only = host_hdr.split("]")[0] + "]"
+        else:
+            host_only = host_hdr.split(":")[0]
+        if host_only not in ALLOWED_LOCAL_HOSTS:
+            if is_post:
+                self._drain_small_body_before_reject()
+            self._send_json({"error": "Forbidden Host header."}, status=HTTPStatus.FORBIDDEN, close_conn=True)
+            return False
+
+        if is_post:
+            ctype = self.headers.get("Content-Type", "").lower()
+            if not ctype.startswith("application/json"):
+                self._drain_small_body_before_reject()
+                self._send_json(
+                    {"error": "Content-Type must be application/json."},
+                    status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    close_conn=True,
+                )
+                return False
+            origin = self.headers.get("Origin", "").strip().lower()
+            if origin:
+                srv_port = self.server.server_address[1]
+                allowed_origins = {
+                    f"http://127.0.0.1:{srv_port}",
+                    f"http://localhost:{srv_port}",
+                    f"http://[::1]:{srv_port}",
+                }
+                if srv_port == 80:
+                    allowed_origins |= {"http://127.0.0.1", "http://localhost", "http://[::1]"}
+                if origin not in allowed_origins:
+                    self._drain_small_body_before_reject()
+                    self._send_json({"error": "Cross-origin POST rejected."}, status=HTTPStatus.FORBIDDEN, close_conn=True)
+                    return False
+        return True
+
+    def _read_json(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json({"error": "Invalid Content-Length."}, status=HTTPStatus.BAD_REQUEST)
+            return None
+        if length < 0 or length > MAX_BODY_BYTES:
+            self._send_json(
+                {"error": f"Request payload exceeds {MAX_BODY_BYTES} bytes limit."},
+                status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+            )
+            return None
+        body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        parsed = json.loads(body)
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON payload must be an object.")
+        return parsed
+
+    def do_GET(self) -> None:
+        if not self._verify_local_host_and_origin(is_post=False):
+            return
+        if self.path in ("/", "/index.html"):
+            raw = WORKBENCH_HTML.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if self.path == "/api/rules":
+            rules = [asdict(r) for r in load_terminology()]
+            self._send_json({"rules": rules})
+            return
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_POST(self) -> None:
+        if not self._verify_local_host_and_origin(is_post=True):
+            return
+        try:
+            payload = self._read_json()
+            if payload is None:
+                return
+
+            if self.path == "/api/translit":
+                text = str(payload.get("text", ""))
+                source = str(payload.get("source", "iast"))
+                sign = _parse_bool(payload.get("prepend_siddham_sign"), False)
+                result = {
+                    target: convert_script(
+                        text,
+                        source,
+                        target,
+                        prepend_siddham_sign=(sign and target == "siddham"),
+                    )
+                    for target in SUPPORTED_SCRIPTS
+                }
+                self._send_json(result)
+                return
+
+            if self.path == "/api/lint":
+                text = str(payload.get("text", ""))
+                exempt = _parse_bool(payload.get("exempt_mantra_bija"), True)
+                apply_fix = _parse_bool(payload.get("apply_fix"), False)
+                fix_sandhi = _parse_bool(payload.get("fix_sandhi"), False)
+                fix_case = _parse_bool(payload.get("lowercase_compounds"), False)
+                all_issues = lint_iast(text, exempt_mantra_bija=exempt)
+                total_c = len(all_issues)
+                issues = [asdict(it) for it in all_issues[:MAX_RESULT_ITEMS]]
+                resp: dict[str, object] = {
+                    "issues": issues,
+                    "total_count": total_c,
+                    "truncated": total_c > MAX_RESULT_ITEMS,
+                }
+                if apply_fix:
+                    resp["fixed_text"] = fix_iast(
+                        text,
+                        fix_sandhi=fix_sandhi,
+                        lowercase_compounds=fix_case,
+                        exempt_mantra_bija=exempt,
+                    )
+                self._send_json(resp)
+                return
+
+            if self.path == "/api/meter":
+                text = str(payload.get("text", ""))
+                script = str(payload.get("source_script", "iast"))
+                bhs = _parse_bool(payload.get("bhs_mode"), False)
+                analysis = analyze_verse(text, source_script=script, bhs_mode=bhs)
+                total_p = len(analysis.padas)
+                padas_out = []
+                for p in analysis.padas[:MAX_RESULT_ITEMS]:
+                    d = asdict(p)
+                    d["syllable_count"] = p.syllable_count
+                    for idx_s, s_obj in enumerate(p.syllables):
+                        d["syllables"][idx_s]["symbol"] = s_obj.symbol
+                    padas_out.append(d)
+                self._send_json(
+                    {
+                        "meter_name": analysis.meter_name,
+                        "meter_name_zh": analysis.meter_name_zh,
+                        "is_valid": analysis.is_valid,
+                        "collation_warnings_zh": analysis.collation_warnings_zh,
+                        "collation_warnings_en": analysis.collation_warnings_en,
+                        "padas": padas_out,
+                        "total_count": total_p,
+                        "truncated": total_p > MAX_RESULT_ITEMS,
+                    }
+                )
+                return
+
+            if self.path == "/api/term":
+                text = str(payload.get("text", ""))
+                all_matches = audit_terminology(text)
+                total_m = len(all_matches)
+                matches = [asdict(m) for m in all_matches[:MAX_RESULT_ITEMS]]
+                self._send_json(
+                    {
+                        "matches": matches,
+                        "total_count": total_m,
+                        "truncated": total_m > MAX_RESULT_ITEMS,
+                    }
+                )
+                return
+
+            if self.path == "/api/export":
+                text = str(payload.get("text", ""))
+                title = str(payload.get("title", "梵汉佛典对勘译稿"))
+                auto_deva = _parse_bool(payload.get("auto_devanagari"), True)
+                auto_sidd = _parse_bool(payload.get("auto_siddham"), True)
+                fmt = str(payload.get("format", "docx")).lower()
+                if fmt not in ("docx", "html"):
+                    raise ValueError(f"Unsupported export format '{fmt}' (expected 'docx' or 'html').")
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    if fmt == "html":
+                        out_file = export_html(
+                            text,
+                            Path(tmpdir) / "out.html",
+                            title=title,
+                            auto_devanagari=auto_deva,
+                            auto_siddham=auto_sidd,
+                        )
+                        ctype = "text/html; charset=utf-8"
+                    else:
+                        out_file = export_docx(
+                            text,
+                            Path(tmpdir) / "out.docx",
+                            title=title,
+                            auto_devanagari=auto_deva,
+                            auto_siddham=auto_sidd,
+                        )
+                        ctype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    blob = out_file.read_bytes()
+
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(blob)))
+                self.end_headers()
+                self.wfile.write(blob)
+                return
+
+            self.send_error(HTTPStatus.NOT_FOUND)
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+        except Exception:
+            self._send_json({"error": "Internal processing error."}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+
+def serve_workbench(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
+    """Start the local offline web workbench."""
+    server = ThreadingHTTPServer((host, port), WorkbenchHandler)
+    url = f"http://{host}:{port}/"
+    print(f"梵典津梁 (Buddhist Sanskrit Toolkit) Web Workbench running at: {url}")
+    print("Press Ctrl+C to stop.")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping workbench...")
+    finally:
+        server.server_close()

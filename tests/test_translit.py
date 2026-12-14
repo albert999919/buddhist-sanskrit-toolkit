@@ -1,0 +1,88 @@
+import unicodedata
+import unittest
+
+from buddhist_sanskrit_toolkit.translit import (
+    SIDDHAM_SIGN_INVOCATION,
+    SUPPORTED_SCRIPTS,
+    convert_script,
+)
+
+
+class TestTransliteration(unittest.TestCase):
+    SAMPLE_SENTENCES = [
+        "evamadhyeṣito bhagavān |",
+        "jñānamaṇḍalaṃ nirmiṇoti ||",
+        "oṃ āḥ hūṃ hrīḥ kṣiṃ jrīṃ ṣkaṃ svāhā ||",
+        "prajñāpāramitāyāṃ kḷptaḥ ṝṣīṇām te 'pi hūm\u0310 |",
+    ]
+
+    def test_roundtrip_all_scripts(self) -> None:
+        for sentence in self.SAMPLE_SENTENCES:
+            for target in SUPPORTED_SCRIPTS:
+                with self.subTest(sentence=sentence, target=target):
+                    converted = convert_script(sentence, "iast", target)
+                    back = convert_script(converted, target, "iast")
+                    self.assertEqual(back, sentence)
+
+    def test_multiple_avagrahas_on_same_line_never_swallowed_as_quotes(self) -> None:
+        # Multiple word-initial avagrahas on one line must all become ऽ
+        d1 = convert_script("so 'ham iti ko 'pi", "iast", "devanagari")
+        self.assertEqual(d1.count("ऽ"), 2)
+        self.assertEqual(d1, "सो ऽहम् इति को ऽपि")
+
+        d2 = convert_script("namo 'stu te namo 'stu te ’pi", "iast", "devanagari")
+        self.assertEqual(d2.count("ऽ"), 3)
+
+        # Meanwhile actual paired English quotes remain quotes while avagraha converts
+        d3 = convert_script("'dharma' iti te ’pi so ʼham", "iast", "devanagari")
+        self.assertIn("'धर्म'", d3)
+        self.assertEqual(d3.count("ऽ"), 2)
+
+        # Excerpt-initial and cross-newline avagrahas round-trip back to ऽ
+        for deva_av in ("ऽहम्", "ते\nऽपि"):
+            rt_iast = convert_script(deva_av, "devanagari", "iast")
+            self.assertEqual(convert_script(rt_iast, "iast", "devanagari"), deva_av)
+
+    def test_hiatus_vowel_roundtrip_disambiguation(self) -> None:
+        for deva, expected_iast in [("प्रउग", "praüga"), ("अइ", "aï")]:
+            iast = convert_script(deva, "devanagari", "iast")
+            self.assertEqual(iast, expected_iast)
+            self.assertEqual(convert_script(iast, "iast", "devanagari"), deva)
+            hk = convert_script(deva, "devanagari", "hk")
+            self.assertEqual(convert_script(hk, "hk", "devanagari"), deva)
+
+    def test_protected_citations_and_code_spans(self) -> None:
+        mixed = "namo buddhāya `bst --version` T08n0251 T18p0004a26"
+        deva = convert_script(mixed, "iast", "devanagari")
+        self.assertIn("`bst --version`", deva)
+        self.assertIn("T08n0251", deva)
+        self.assertIn("T18p0004a26", deva)
+
+    def test_slp1_decimal_numbers_preserved(self) -> None:
+        iast = convert_script("1.2 dharmaH ..", "slp1", "iast")
+        self.assertEqual(iast, "1.2 dharmaḥ ||")
+
+    def test_iso15919_and_hk_postvocalic_lr(self) -> None:
+        self.assertEqual(convert_script("r̥ṣi ēvaṃ ōṃ", "iast", "devanagari"), "ऋषि एवं ओं")
+        self.assertEqual(convert_script("klRpta alRta", "hk", "iast"), "kḷpta alṛta")
+
+    def test_siddham_no_unassigned_codepoints_and_sign_strip(self) -> None:
+        sidd = convert_script("kḷptaḥ kḹptaḥ", "iast", "siddham", prepend_siddham_sign=True)
+        self.assertTrue(sidd.startswith(SIDDHAM_SIGN_INVOCATION))
+        self.assertNotIn("\U000115B6", sidd)
+        self.assertNotIn("\U000115B7", sidd)
+        for ch in sidd:
+            if not ch.isspace():
+                self.assertNotEqual(unicodedata.category(ch), "Cn", f"Unassigned char U+{ord(ch):05X}")
+        self.assertEqual(
+            convert_script(sidd, "siddham", "iast", strip_siddham_sign=True),
+            "kḷptaḥ kḹptaḥ",
+        )
+
+    def test_devanagari_sacred_om_and_digits(self) -> None:
+        iast = convert_script("ॐ नमः शिवाय ॥ १०८ ॥", "devanagari", "iast")
+        self.assertEqual(iast, "oṃ namaḥ śivāya || 108 ||")
+
+
+if __name__ == "__main__":
+    unittest.main()
