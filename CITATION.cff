@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use Buddhist Sanskrit Toolkit in academic work, please cite it using the metadata below."
 title: "Buddhist Sanskrit Toolkit (梵典津梁)"
-version: "0.1.0"
+version: "0.1.1"
 date-released: "2026-12-14"
 license: "MIT"
 repository-code: "https://github.com/albert999919/buddhist-sanskrit-toolkit"

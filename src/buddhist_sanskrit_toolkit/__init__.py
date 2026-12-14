@@ -10,7 +10,7 @@ from .meter import MeterAnalysis, PadaAnalysis, analyze_verse
 from .terminology import TermMatch, audit_terminology, load_terminology
 from .exporter import export_docx, export_html
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "__version__",

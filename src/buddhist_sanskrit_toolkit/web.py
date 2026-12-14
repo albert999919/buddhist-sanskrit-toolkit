@@ -569,10 +569,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._send_json({"error": "Invalid Content-Length."}, status=HTTPStatus.BAD_REQUEST)
             return None
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0:
+            self._send_json({"error": "Negative Content-Length."}, status=HTTPStatus.BAD_REQUEST, close_conn=True)
+            return None
+        if length > MAX_BODY_BYTES:
             self._send_json(
                 {"error": f"Request payload exceeds {MAX_BODY_BYTES} bytes limit."},
                 status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                close_conn=True,
             )
             return None
         body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"

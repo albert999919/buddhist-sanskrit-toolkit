@@ -125,7 +125,9 @@ class TestTangTerminology(unittest.TestCase):
 
         bilingual_ok = (
             "tārakā timiraṃ dīpo | ekasmin samaye bhagavān arhati nimantrayati prabhāmaṇḍalam |\n"
-            "星宿与翳障灯烛；一时世尊堪受延请放光轮。"
+            "星宿与翳障灯烛；一时世尊堪受延请放光轮。\n"
+            "tena khalu punaḥ samayena ekaṃ samayaṃ ghaṭakapālāni kapālinaḥ |\n"
+            "尔时复于一时见诸瓦片及外道。"
         )
         self.assertEqual(audit_terminology(bilingual_ok, check_bilingual_alignment=True), [])
 
@@ -152,6 +154,12 @@ class TestTangTerminology(unittest.TestCase):
             ("sarvaḍākinīnām |", "TANG014", "荼吉尼"),
             ("śrīherukasya |", "TANG019", "呬噜迦"),
             ("caṇḍālīṃ bhāvayet |", "TANG016", "旃荼利"),
+            ("vajradhātumaṇḍalam |", "TANG001", "曼荼罗"),
+            ("maṇḍalapraveśaḥ |", "TANG001", "曼荼罗"),
+            ("mahāsamayaḥ |", "TANG005", "三昧耶"),
+            ("guhyamantro 'yam |", "TANG021", "真言"),
+            ("mantrapadāni |", "TANG021", "真言"),
+            ("mudrābandhaḥ |", "TANG004", "印"),
         ]
         for skt_line, expected_id, expected_pref in positive_cases:
             with self.subTest(skt=skt_line):
@@ -194,6 +202,8 @@ class TestTangTerminology(unittest.TestCase):
         m_tara = audit_terminology("namas tārāyai |\n礼敬度母及其眷属。")
         self.assertTrue(any(m.rule_id == "TANG008" and m.preferred_zh == "多罗" for m in m_tara))
         self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，娑婆訶。"), [])
+        self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，娑嚩訶。"), [])
+        self.assertEqual(audit_terminology("oṃ bodhi svāhā ||\n唵，菩提，莎婆訶。"), [])
 
 
 if __name__ == "__main__":

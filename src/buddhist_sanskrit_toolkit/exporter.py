@@ -32,7 +32,7 @@ _ILLEGAL_XML_CHARS_RE = re.compile(
     "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
 )
 
-_CHINESE_PUNCT_CHARS = frozenset("“”‘’·…—–《》〈〉「」『』【】〔〕（）［］｛｝、。，；：！？")
+_CHINESE_PUNCT_CHARS = frozenset("“”·…—–《》〈〉「」『』【】〔〕（）［］｛｝、。，；：！？")
 
 
 def sanitize_xml_text(text: str) -> str:
@@ -60,7 +60,7 @@ class CollationBlock:
 
 def _classify_char(ch: str) -> str | None:
     """Classify a single character into a font script class, or None if script-neutral."""
-    if ch in (" ", "\t", "\u200c", "\u200d"):
+    if ch in (" ", "\t", "\u200c", "\u200d", "\u2018", "\u2019"):
         return None
     cp = ord(ch)
     if 0x11580 <= cp <= 0x115FF:

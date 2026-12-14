@@ -115,17 +115,18 @@ def _strip_metadata_and_verse_numbers(verse_text: str) -> str:
             continue
         kept_lines.append(s)
     joined = "\n".join(kept_lines)
-    # Strip verse colophon numbers (must contain at least one digit, up to 3 short tokens) enclosed in double dandas or brackets
+    # Strip verse colophon numbers (must contain at least one digit, up to 3 short tokens including IAST abbreviations)
+    tok_cls = r"[A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ0-9०-९._-]"
     danda_num_re = (
         r"(?:\|\||॥|𑗃)\s*"
-        r"(?=[A-Za-z0-9०-९._\s-]{1,24}[0-9०-९])"
-        r"[A-Za-z0-9०-९._-]+(?:\s+[A-Za-z0-9०-९._-]+){0,2}"
+        rf"(?=(?:{tok_cls}|\s){{1,24}}[0-9०-९])"
+        rf"{tok_cls}+(?:\s+{tok_cls}+){{0,2}}"
         r"\s*(?:\|\||॥|𑗃)"
     )
     bracket_num_re = (
         r"\[\s*"
-        r"(?=[A-Za-z0-9०-९._\s-]{1,24}[0-9०-९])"
-        r"[A-Za-z0-9०-९._-]+(?:\s+[A-Za-z0-9०-९._-]+){0,2}"
+        rf"(?=(?:{tok_cls}|\s){{1,24}}[0-9०-९])"
+        rf"{tok_cls}+(?:\s+{tok_cls}+){{0,2}}"
         r"\s*\]"
     )
     joined = re.sub(danda_num_re, "||", joined)

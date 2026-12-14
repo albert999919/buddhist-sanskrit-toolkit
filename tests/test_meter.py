@@ -36,6 +36,9 @@ class TestChandasMeter(unittest.TestCase):
         self.assertEqual(deva_auto.meter_name, "Anuṣṭubh (Śloka)")
         self.assertTrue(deva_auto.is_valid)
 
+        diacritic_num = self.VAJRACCHEDIKA_VERSE + " || Śikṣ 12.4 ||"
+        self.assertEqual(analyze_verse(diacritic_num).meter_name, "Anuṣṭubh (Śloka)")
+
     def test_all_21_samavrtta_templates_match_gana_specs(self) -> None:
         self.assertEqual(len(SAMAVRTTA_PATTERNS), 21)
         self.assertEqual(SAMAVRTTA_PATTERNS["Rathoddhatā"][1], "GLGLLLGLGLG")

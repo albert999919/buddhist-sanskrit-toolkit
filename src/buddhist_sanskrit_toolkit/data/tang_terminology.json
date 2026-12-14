@@ -3,7 +3,7 @@
     "id": "TANG001",
     "rule_type": "standard",
     "sanskrit_iast": "maṇḍala",
-    "sanskrit_patterns": ["(?<!candra)(?<!sūrya)(?<!prabhā)(?<!bimba)(?<![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])(?:mahā|vajra|dhātu|garbha|jñāna|padma|karma|samaya|guhya|sarva)?maṇḍal(?:a|aḥ|aṃ|am|o|āni|ena|āya|āt|asya|ānām|e|aiḥ|ebhyaḥ|eṣu)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
+    "sanskrit_patterns": ["(?<!candra)(?<!sūrya)(?<!prabhā)(?<!bimba)maṇḍal(?:a|aḥ|aṃ|am|o|aś|as|ād|āni|ena|āya|āt|asya|ānām|e|aiḥ|ebhyaḥ|eṣu|apraveś\\w*|ācāry\\w*|ādhipat\\w*|acakr\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
     "preferred_zh": "曼荼罗",
     "accepted_zh": ["曼荼罗", "漫荼罗", "曼拏罗"],
     "forbidden_zh": ["坛城"],
@@ -11,8 +11,8 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "warning",
-    "citation": "善无畏译《大毗卢遮那成佛神变加持经》T18n0848；一行记《大日经疏》卷4（T39p0626a11「轮圆辐凑」）",
-    "rationale_zh": "梵文构词：maṇḍala（环轮、坛场；《大日经疏》卷4释名义为精髓摄持、轮圆辐凑）。大正藏书证：唐译通行「曼荼罗」「漫荼罗」，宋译通行「曼拏罗」；「坛城」于唐译极罕见（菩提流志译 T19n0951 一见）。规约取舍：梵汉直译统一采用「曼荼罗」。",
+    "citation": "善无畏译《大毗卢遮那成佛神变加持经》T18n0848；一行记《大日经疏》卷4（T39p0626a11「极精醇者」「轮圆辐凑」）",
+    "rationale_zh": "梵文构词：maṇḍala（环轮、坛场；《大日经疏》卷4释名义为极精醇者、轮圆辐凑）。大正藏书证：唐译通行「曼荼罗」「漫荼罗」，宋译通行「曼拏罗」；「坛城」于唐译极罕见（菩提流志译 T19n0951 一见）。规约取舍：梵汉直译统一采用「曼荼罗」。",
     "rationale_en": "Sanskrit morphology & exegesis: 'maṇḍala' (sacred circle/altar; glossed in T1796 fasc. 4 as essence-gathering). Canon attestation: rendered '曼荼罗' or '漫荼罗' in Tang esoteric texts (T848, T1796) and '曼拏罗' in Song translations, whereas '坛城' is rare in Tang texts. Style standard: use '曼荼罗'."
   },
   {
@@ -51,7 +51,7 @@
     "id": "TANG004",
     "rule_type": "standard",
     "sanskrit_iast": "mudrā",
-    "sanskrit_patterns": ["(?<!mahā)(?<!sa)(?<![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])(?:karma|dharma|samaya|jñāna|vajra)?mudr(?:ā|āṃ|ām|āḥ|ayā|āyai|āyāḥ|āyām|āṇām|ābhiḥ|āsu)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
+    "sanskrit_patterns": ["(?<!mahā)(?<!sa)mudr(?:ā|āṃ|ām|āḥ|ayā|āyai|āyāḥ|āyām|āṇām|ābhiḥ|āsu|ābandh\\w*|āmantr\\w*|āsiddh\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
     "preferred_zh": "印",
     "accepted_zh": ["契印", "密印", "法印", "三昧耶印", "羯磨印", "智印"],
     "forbidden_zh": ["手印"],
@@ -67,7 +67,8 @@
     "id": "TANG005",
     "rule_type": "standard",
     "sanskrit_iast": "samaya",
-    "sanskrit_patterns": ["(?<!ekasmin\\s)(?<!tasmin\\s)(?<![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])samay(?:a|aḥ|aṃ|am|o|āḥ|ān|ena|āya|āt|asya|ānām|aiḥ|eṣu|avajr\\w*|asattv\\w*|amudr\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
+    "sanskrit_patterns": ["(?<!ekasmin\\s)(?<!tasmin\\s)(?<!tena\\s)(?<!punaḥ\\s)(?<!ekaṃ\\s)(?<!ekam\\s)samay(?:a|aḥ|aṃ|am|o|aś|as|ād|āḥ|ān|ena|āya|āt|asya|ānām|aiḥ|eṣu|avajr\\w*|asattv\\w*|amudr\\w*|amaṇḍal\\w*|ācār\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
+    "sanskrit_negative_patterns": ["khalu\\s+punaḥ\\s+samayena", "tena\\s+samayena", "eka[ṃm]\\s+samaya[ṃm]", "ekasmin\\s+samaye", "tasmin\\s+samaye"],
     "preferred_zh": "三昧耶",
     "accepted_zh": ["三昧耶", "三摩耶", "三麽耶", "三昧耶金刚", "越三昧耶", "犯三昧耶", "破三昧耶", "坏三昧耶", "一时"],
     "forbidden_zh": ["誓言金刚", "誓句金刚", "三昧耶誓言", "坏誓"],
@@ -75,8 +76,8 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "warning",
-    "citation": "不空译《大乐金刚不空真实三麽耶经》T08n0243、《理趣释》卷2（T19p0614a25「破三昧耶」）；一行记《大日经疏》卷1及卷9（T39p0675a23「越三昧耶」）",
-    "rationale_zh": "梵文构词与疏释：samaya（sam-√i，会合、时际、轨则；《大日经疏》释具平等、本誓、除障、惊觉四义）。大正藏书证：唐译通作「三昧耶」「三摩耶」「三麽耶」，违越轨则称「越/犯/破/坏三昧耶」；「誓言金刚」「誓句金刚」于唐宋藏内未见。规约取舍：统一作「三昧耶」。",
+    "citation": "不空译《大乐金刚不空真实三麽耶经》T08n0243、《理趣释》卷2（T19p0614a25「破三昧耶」）；一行记《大日经疏》卷9（T39p0674c03 四义、T39p0675a23「越三昧耶」）",
+    "rationale_zh": "梵文构词与疏释：samaya（sam-√i，会合、时际、轨则；《大日经疏》卷9释具平等、本誓、除障、惊觉四义）。大正藏书证：唐译通作「三昧耶」「三摩耶」「三麽耶」，违越轨则称「越/犯/破/坏三昧耶」；「誓言金刚」「誓句金刚」于唐宋藏内未见。规约取舍：统一作「三昧耶」。",
     "rationale_en": "Sanskrit morphology & exegesis: 'samaya' (sam-√i, meeting/convention; glossed in T1796 with four senses: equality, vow, hindrance-removal, awakening). Canon attestation: Tang texts use '三昧耶'/'三摩耶' and '越/犯/破/坏三昧耶' (T243, T1796, T1003); '誓言金刚' is unattested in Tang-Song texts. Style standard: use '三昧耶'."
   },
   {
@@ -222,8 +223,8 @@
     "period": "Tang",
     "severity": "error",
     "citation": "善无畏译《大日经》卷4（T18p0030a14）；一行记《大日经疏》卷10（T39p0687b17）；不空译《十八会指归》T18n0869（作「拏吉尼」）",
-    "rationale_zh": "梵文构词：ḍākinī（密教女尊类别名，与虚空行者 khecarī 词源有别）。大正藏书证：《大日经》与《大日经疏》作「荼吉尼」，不空《十八会指归》与宋法护译作「拏吉尼」（亦见「荼枳尼」）；「空行母」于大正藏仅见于元代译本。规约取舍：定作「荼吉尼」（兼容「拏吉尼」）。",
-    "rationale_en": "Sanskrit morphology: 'ḍākinī' (distinct from 'khecarī', sky-goer). Canon attestation: attested in Tang T848 (T18p0030a14) and T1796 (T39p0687b17) as '荼吉尼', and in T869 / Song T892 as '拏吉尼'; '空行母' appears only in Yuan-era texts. Style standard: use '荼吉尼'."
+    "rationale_zh": "梵文构词：ḍākinī（密教女尊类别名，与虚空行者 khecarī 词源有别）。大正藏书证：《大日经》与《大日经疏》作「荼吉尼」，不空《十八会指归》与宋法护译作「拏吉尼」（亦见「荼枳尼」）；以三字「空行母」作 ḍākinī 译名者见于元代译本（宋施护译 T18p0374a07 另有一见五字「虚空行母天」，已入排除语境）。规约取舍：定作「荼吉尼」（兼容「拏吉尼」）。",
+    "rationale_en": "Sanskrit morphology: 'ḍākinī' (distinct from 'khecarī', sky-goer). Canon attestation: attested in Tang T848 (T18p0030a14) and T1796 (T39p0687b17) as '荼吉尼', and in T869 / Song T892 as '拏吉尼'; three-character '空行母' for 'ḍākinī' appears in Yuan-era texts (Song T18p0374a07 '虚空行母天' is excluded). Style standard: use '荼吉尼'."
   },
   {
     "id": "TANG015",
@@ -286,9 +287,9 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "warning",
-    "citation": "金刚智译《金刚峰楼阁一切瑜伽瑜祇经》T18n0867（「逊婆明王根本真言」）；不空译《真实摄经》T18n0865（作「逊婆」）",
-    "rationale_zh": "梵文构词：明王及真言名号 śumbha。大正藏书证：金刚智译《瑜祇经》与不空译《真实摄经》实见音写为「逊婆」。规约取舍：循唐译定音作「逊婆」。",
-    "rationale_en": "Sanskrit morphology: 'śumbha'. Canon attestation: transcribed '逊婆' in Vajrabodhi's T867 and Amoghavajra's T865. Style standard: use '逊婆'."
+    "citation": "金刚智译《金刚峰楼阁一切瑜伽瑜祇经》T18n0867（「逊婆明王根本真言」）；不空译《蕤呬耶经》T18n0897（T18p0766a17「逊婆明王」）",
+    "rationale_zh": "梵文构词：明王及真言名号 śumbha。大正藏书证：金刚智译《瑜祇经》（T867）与不空译《蕤呬耶经》（T897, T18p0766a17）实见音写为「逊婆」。规约取舍：循唐译定音作「逊婆」。",
+    "rationale_en": "Sanskrit morphology: 'śumbha'. Canon attestation: transcribed '逊婆' in Vajrabodhi's T867 and Amoghavajra's T897 (T18p0766a17). Style standard: use '逊婆'."
   },
   {
     "id": "TANG018B",
@@ -303,9 +304,9 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "warning",
-    "citation": "不空译《金刚顶一切如来真实摄大乘现证大教王经》T18n0865（真言对音作「儞逊婆」）",
-    "rationale_zh": "梵文构词：真言名号 niśumbha（与 śumbha 并对）。大正藏书证：不空译《真实摄经》（T865）等唐代真言实见音写为「儞逊婆」。规约取舍：专对 niśumbha 作「儞逊婆」。",
-    "rationale_en": "Sanskrit morphology: 'niśumbha'. Canon attestation: transcribed '儞逊婆' in Amoghavajra's T865. Style standard: render 'niśumbha' specifically as '儞逊婆'."
+    "citation": "金刚智述《念诵结护法普通诸部》T18n0904（T18p0907c25「儞逊婆」）",
+    "rationale_zh": "梵文构词：真言名号 niśumbha（与 śumbha 并对）。大正藏书证：金刚智述《念诵结护法普通诸部》（T904, T18p0907c25）等唐代真言实见音写为「儞逊婆」。规约取舍：专对 niśumbha 作「儞逊婆」。",
+    "rationale_en": "Sanskrit morphology: 'niśumbha'. Canon attestation: transcribed '儞逊婆' in Vajrabodhi's T904 (T18p0907c25). Style standard: render 'niśumbha' specifically as '儞逊婆'."
   },
   {
     "id": "TANG019",
@@ -343,7 +344,7 @@
     "id": "TANG021",
     "rule_type": "standard",
     "sanskrit_iast": "mantra",
-    "sanskrit_patterns": ["(?<![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])(?:hṛdaya|mūla|vidyā|mahā)?mantr(?:a|aḥ|aṃ|am|eṇa|āya|āt|asya|e|āḥ|ān|aiḥ|āṇām)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
+    "sanskrit_patterns": ["(?<!ā)(?<!ni)(?<!upa)(?<!saṃ)(?<!pari)(?<!anu)(?<!abhi)mantr(?:a|aḥ|aṃ|am|o|aś|as|ād|eṇa|āya|āt|asya|e|āḥ|ān|aiḥ|āṇām|eṣu|apad\\w*|anay\\w*|arāj\\w*|avid\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
     "preferred_zh": "真言",
     "accepted_zh": ["真言", "密言", "密语", "明咒", "神咒", "心真言", "心咒", "咒"],
     "forbidden_zh": [],
@@ -427,7 +428,7 @@
     "preferred_zh": "降伏",
     "accepted_zh": ["降伏", "阿毗遮噜迦"],
     "forbidden_zh": ["诛法"],
-    "exclude_contexts": [],
+    "exclude_contexts": ["诛法师", "不诛法"],
     "attestation": "attested",
     "period": "Tang",
     "severity": "error",
@@ -479,7 +480,7 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "error",
-    "citation": "不空译 T21n1214（T21p0073a03「阎曼德迦」）；宋天息灾译《大方广菩萨藏文殊师利根本仪轨经》卷5 T20n1191（T20p0854a03「焰曼德迦」）、T18n0889 卷3（T18p0550b19）",
+    "citation": "不空译 T21n1214（T21p0073a03「阎曼德迦」）；宋天息灾译《文殊师利根本仪轨经》卷5 T20n1191（T20p0854a03「焰曼德迦」）、T18n0889 卷3（T18p0550b19）",
     "rationale_zh": "梵文构词：yama-antaka（终结阎摩者）。大正藏书证：不空译 T1214 作「阎曼德迦」，宋天息灾译 T1191、T889 作「焰曼德迦」；「阎魔敌」于唐宋正藏未见。规约取舍：定作「阎曼德迦」或「焰曼德迦」。",
     "rationale_en": "Sanskrit morphology: 'yamāntaka' (ender of Yama). Canon attestation: attested in Amoghavajra's T1214 (T21p0073a03) as '阎曼德迦' and Tianxizai's T1191 (T20p0854a03) / T889 as '焰曼德迦', while '阎魔敌' is absent from the Tang-Song canon. Style standard: use '阎曼德迦'."
   },
@@ -527,15 +528,15 @@
     "attestation": "attested",
     "period": "Tang",
     "severity": "warning",
-    "citation": "善无畏译《苏悉地羯罗经》T18n0893；不空译《金刚顶瑜伽护摩仪轨》T18n0908（作「金刚橛」）",
-    "rationale_zh": "梵文构词：kīla（橛、钉），vajrakīla（金刚橛）。大正藏书证：唐宋仪轨通作「金刚橛」；以「普巴」「普巴杵」作此法器名相者于大正藏未见（藏内音义书偶见反切字样「普巴反/切」）。规约取舍：定作「金刚橛」。",
-    "rationale_en": "Sanskrit morphology: 'kīla' (stake/peg), 'vajrakīla'. Canon attestation: rendered '金刚橛' in Tang-Song ritual manuals (T893, T908); '普巴'/'普巴杵' as ritual-implement terms do not occur in the Taishō canon. Style standard: use '金刚橛'."
+    "citation": "善无畏译《苏悉地羯罗经》T18n0893；不空译 T19n0921（T19p0015b23「金刚橛」）、T21n1211（T21p0044c11）",
+    "rationale_zh": "梵文构词：kīla（橛、钉），vajrakīla（金刚橛）。大正藏书证：唐宋仪轨通作「金刚橛」（如 T893、不空译 T921 T19p0015b23、T1211 T21p0044c11）；以「普巴」「普巴杵」作此法器名相者于大正藏未见（藏内音义书偶见反切字样「普巴反/切」）。规约取舍：定作「金刚橛」。",
+    "rationale_en": "Sanskrit morphology: 'kīla' (stake/peg), 'vajrakīla'. Canon attestation: rendered '金刚橛' in Tang-Song ritual manuals (T893, Amoghavajra T921 T19p0015b23, T1211 T21p0044c11); '普巴'/'普巴杵' as ritual-implement terms do not occur in the Taishō canon. Style standard: use '金刚橛'."
   },
   {
     "id": "TANG031",
     "rule_type": "standard",
     "sanskrit_iast": "kapāla",
-    "sanskrit_patterns": ["kapāl[aāiīuūeo]"],
+    "sanskrit_patterns": ["(?<!ghaṭa)(?<!kumbha)kapāl(?:a|aḥ|aṃ|am|o|aś|as|ād|ena|āya|āt|asya|e|āni|aiḥ|ānām|eṣu|abhṛt\\w*|amāl\\w*|abhāj\\w*)(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
     "preferred_zh": "劫波罗",
     "accepted_zh": ["劫波罗", "髑髅器", "髑髅碗"],
     "forbidden_zh": ["嘎巴拉", "颅器"],
@@ -575,9 +576,9 @@
     "attestation": "attested",
     "period": "Song",
     "severity": "warning",
-    "citation": "宋法贤译《佛说大乘观想曼拏罗净诸恶趣经》T19n0939 及 T21n1330（「曼拏罗中祭食」）",
-    "rationale_zh": "梵文构词：bali（供献施食、祭食）。大正藏书证：唐宋经轨译作「祭食」「施食」；「朵玛」于大正藏未见。规约取舍：定作「祭食」或「施食」。",
-    "rationale_en": "Sanskrit morphology: 'bali' (food offering / oblation). Canon attestation: rendered '祭食' (e.g. T939, T1330) or '施食' in Tang-Song texts, whereas '朵玛' does not occur in the Taishō canon. Style standard: use '祭食'."
+    "citation": "宋法贤译《持明藏瑜伽大教尊那菩萨大明成就仪轨经》卷3 T20n1169（T20p0686a10「祭食」）及 T21n1330（「曼拏罗中祭食」）",
+    "rationale_zh": "梵文构词：bali（供献施食、祭食）。大正藏书证：宋译经轨（如法贤译 T1169 T20p0686a10、T1330）译作「祭食」（亦作「施食」）；「朵玛」于大正藏未见。规约取舍：定作「祭食」或「施食」。",
+    "rationale_en": "Sanskrit morphology: 'bali' (food offering / oblation). Canon attestation: rendered '祭食' (e.g. Faxian T1169 T20p0686a10, T1330) or '施食' in Tang-Song texts, whereas '朵玛' does not occur in the Taishō canon. Style standard: use '祭食'."
   },
   {
     "id": "TANG034",
@@ -650,16 +651,16 @@
     "sanskrit_iast": "svāhā",
     "sanskrit_patterns": ["(?<![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])svāhā(?![A-Za-zĀāĪīŪūṚṛṜṝḶḷḸḹṄṅÑñṬṭḌḍṆṇŚśṢṣṂṃḤḥ])"],
     "preferred_zh": "莎诃",
-    "accepted_zh": ["莎诃", "娑婆诃", "娑嚩贺", "萨婆诃", "莎嚩诃"],
+    "accepted_zh": ["莎诃", "莎婆诃", "娑婆诃", "娑嚩贺", "娑嚩诃", "萨婆诃", "莎嚩诃"],
     "forbidden_zh": ["梭哈", "娑哈"],
     "exclude_contexts": [],
     "require_mantra_context": true,
     "attestation": "attested",
     "period": "Tang",
     "severity": "error",
-    "citation": "善无畏译《大日经》卷2 T18n0848（T18p0011b17「莎诃」）；玄奘译 T08n0251（丽本底本作「莎诃」，CBETA 校改本作「莎婆诃」）；不空译 T20n1069（作「娑嚩贺」）",
-    "rationale_zh": "梵文构词：真言结句献词 svāhā。大正藏书证：唐宋正藏通作「莎诃」「娑婆诃」「娑嚩贺」「萨婆诃」；现代音写「梭哈」「娑哈」于大正藏未见。规约取舍：真言语境用唐宋正藏对音。",
-    "rationale_en": "Sanskrit morphology: mantra terminal exclamation 'svāhā'. Canon attestation: rendered '莎诃' (T848, T18p0011b17), '娑婆诃' (T251), or '娑嚩贺' (T1069) across the Tang-Song canon, whereas '梭哈'/'娑哈' are absent. Style standard: use canonical Tang transcriptions."
+    "citation": "善无畏译《大日经》卷2 T18n0848（T18p0011b17「莎诃」）；伽梵达摩译《千手千眼观世音菩萨广大圆满无碍大悲心陀罗尼经》T20n1060（T20p0107c15「娑婆诃」）；一行撰 T21n1304（T21p0422b14「娑嚩贺」）；菩提流志译 T20n1185A（T20p0792b18「娑嚩贺」）",
+    "rationale_zh": "梵文构词：真言结句献词 svāhā。大正藏书证：唐宋正藏通作「莎诃」（T848）、「娑婆诃」（T1060）、「娑嚩贺」（T1304、T1185A）、「娑嚩诃」（T1069）、「萨婆诃」「莎婆诃」；现代音写「梭哈」「娑哈」于大正藏未见。规约取舍：真言语境用唐宋正藏对音。",
+    "rationale_en": "Sanskrit morphology: mantra terminal exclamation 'svāhā'. Canon attestation: rendered '莎诃' (T848, T18p0011b17), '娑婆诃' (T1060, T20p0107c15), '娑嚩贺' (T1304, T21p0422b14; T1185A, T20p0792b18), or '娑嚩诃' (T1069) across the Tang-Song canon, whereas '梭哈'/'娑哈' are absent. Style standard: use canonical Tang transcriptions."
   },
   {
     "id": "TANG039",

@@ -85,6 +85,9 @@ class TestIASTLinter(unittest.TestCase):
         nfd_issue = next(i for i in issues if i.rule_id == "IAST002")
         self.assertGreater(nfd_issue.column, 5)
         self.assertIn("IAST005", {i.rule_id for i in issues})
+        # Line-initial inline triple-backtick span must not swallow subsequent lines as an unclosed fence
+        inline_triple = "```evaṁ``` iti |\nevaṁ mayā śrutam |"
+        self.assertEqual(fix_iast(inline_triple), "```evaṁ``` iti |\nevaṃ mayā śrutam |")
 
 
 if __name__ == "__main__":

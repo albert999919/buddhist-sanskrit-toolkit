@@ -49,7 +49,7 @@ IAST_WORD_RE = re.compile(
 # Protected non-Sanskrit spans on a line: inline code, markdown link URLs, bare URLs, CLI flags,
 # and short metalinguistic citations inside quotes/brackets like 「-ṃ」 or '-ṃ'
 _IGNORE_SPAN_RE = re.compile(
-    r"(`[^`]*`"
+    r"((`+)(?:(?!\2)[^`\r\n])*\2"
     r"|\[[^\]]*\]\([^)]*\)"
     r"|https?://\S+"
     r"|--[A-Za-z0-9_-]+"
@@ -296,6 +296,9 @@ def _match_fence_open(raw_line: str) -> tuple[str, int] | None:
     if m is None:
         return None
     marker = m.group(1)
+    # Per CommonMark 4.5, backtick fence info strings cannot contain backticks (prevents inline ```code``` false open)
+    if marker[0] == "`" and "`" in raw_line[m.end() :]:
+        return None
     return marker[0], len(marker)
 
 
