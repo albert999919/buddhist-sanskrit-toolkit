@@ -1,0 +1,382 @@
+// Regression run in a real browser: node regression.mjs <page.html> [chrome|edge]
+// The clipboard is used. Run it as: py -X utf8 tests/keep_clipboard.py node tests/browser/regression.mjs PAGE chrome
+import crypto from "node:crypto";
+import { launch, sleep, fs } from "./lib.mjs";
+import { docxText } from "./docx_text.mjs";
+
+const page = process.argv[2];
+const browser = process.argv[3] || "chrome";
+const on = (fn) => `[onclick*="${fn}("]`;
+const COMBINING = /^[\u{115AF}-\u{115C0}\u{115DC}\u{115DD}\u0900-\u0903\u093A-\u094F\u0300-\u036F]/u;
+const HUM = "\u{115AE}\u{115B3}\u{115BD}";
+let pass = 0;
+const failed = [];
+const ok = (name, cond, detail = "") => {
+  if (cond) pass++;
+  else failed.push(name);
+  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond || detail === "" ? "" : "  | " + String(detail).slice(0, 200)}`);
+};
+const guard = async (name, fn) => {
+  try { await fn(); } catch (e) { ok(name, false, e.message); }
+};
+
+const b = await launch({
+  browser,
+  preload: `window.__drawn = []; const f = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (t) { window.__drawn.push(t); return f.apply(this, arguments); };`,
+});
+
+await guard("start", async () => {
+  await b.open(page);
+  ok("启动后无报错", b.exceptions.length === 0, b.exceptions.join());
+  ok("启动提示已收起", await b.ev(`(() => { const e = document.getElementById("boot-warn"); return e && getComputedStyle(e).display === "none"; })()`));
+  ok("默认示例有三种书写", (await b.txt("#out-siddham")).includes(HUM) && (await b.txt("#out-deva")).includes("हूं"));
+});
+
+await guard("caption", async () => {
+  await b.choose("#tr-source", "hk");
+  await b.retype("#tr-input", "hUM");
+  ok("改写正文后撤下示例题签", (await b.val("#card-zh-note")) === "", await b.val("#card-zh-note"));
+  ok("改成单个种子字后不再带吉祥符", (await b.txt("#out-siddham")) === HUM, await b.txt("#out-siddham"));
+  let before = b.files();
+  await b.click(on("exportQuickSingleDocx"));
+  const f = await b.newFile(before);
+  ok("Word 文件名不沿用旧题", f && !f.includes("五字真言"), f);
+  if (await b.click("#card-zh-note")) {
+    await b.retype("#card-zh-note", "我的题签");
+    await b.retype("#tr-input", "oM vajrapANi hUM");
+    ok("自己填的题签保留", (await b.val("#card-zh-note")) === "我的题签");
+  } else ok("自己填的题签保留", false, "题签栏收在制图台里，看不到");
+  await b.click(`[onclick*="'light'"]`);
+  await b.retype("#tr-input", "oṃ vajrapāṇi hūṃ");
+  ok("选过示例再改写，题签也撤下", (await b.val("#card-zh-note")) === "", await b.val("#card-zh-note"));
+});
+
+await guard("keypad", async () => {
+  await b.choose("#tr-source", "hk");
+  await b.retype("#tr-input", "h");
+  await b.click(`[onclick="BSTApp.insertAtCaret('ū')"]`, 100);
+  await b.click(`[onclick="BSTApp.insertAtCaret('ṃ')"]`, 100);
+  const got = [await b.txt("#out-siddham"), await b.txt("#out-deva"), await b.txt("#out-iast")];
+  ok("HK 方式下点小键盘，三栏一致", got[0].endsWith(HUM) && got[1] === "हूं" && got[2] === "hūṃ", got.join(" / "));
+  await b.retype("#tr-input", "oṃ maṇipadme hUM");
+  const g2 = [await b.txt("#out-siddham"), await b.txt("#out-deva"), await b.txt("#out-iast")];
+  ok("HK 方式下贴入 IAST，三栏一致", !/\p{L}\p{M}*/u.test(g2[0].replace(/[\u{11580}-\u{115FF}]/gu, "")) && g2[1] === "ओं मणिपद्मे हूं" && g2[2] === "oṃ maṇipadme hūṃ", g2.join(" / "));
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "z", code: "KeyZ", modifiers: 2, windowsVirtualKeyCode: 90 });
+});
+
+await guard("slips", async () => {
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", "hUM");
+  const shown = await b.ev(`getComputedStyle(document.getElementById("tr-notice")).display !== "none"`);
+  ok("IAST 方式下敲 hUM 有提示", shown);
+  await b.click("#tr-notice button");
+  ok("点提示里的按钮即改正", (await b.txt("#out-iast")) === "hūṃ", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", "om mani padme hum");
+  await b.click("#tr-notice button");
+  ok("缺变音符的通行真言可一键补正", (await b.txt("#out-iast")) === "oṃ maṇi padme hūṃ", await b.txt("#out-iast"));
+  await b.retype("#tr-input", "हूं");
+  await b.click("#tr-notice button");
+  ok("贴入天城体可一键改按天城体转写", (await b.txt("#out-iast")) === "hūṃ", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", `<img src=x onerror="window.__xss=1"> zAnti`);
+  ok("输入内容不会被当成网页代码", !(await b.ev("window.__xss")) && !(await b.ev(`!!document.querySelector("#tr-notice img")`)));
+});
+
+await guard("copy", async () => {
+  await b.click(`[onclick*="'light'"]`);
+  await b.click(on("copySiddhamForWord"));
+  await b.allowClipboardRead();
+  const html = await b.ev(`navigator.clipboard.read().then(async (i) => (await i[0].getType("text/html")).text())`);
+  const plain = await b.ev("navigator.clipboard.readText()");
+  ok("复制到 Word：带字体名", /Noto Sans Siddham/.test(html), html);
+  ok("复制到 Word：不带 sa-IN 语言标记", !/lang=/i.test(html), html);
+  ok("复制到 Word：不带段落标签", !/<p[\s>]/i.test(html), html);
+  ok("复制到 Word：纯文字与页面一致", plain === (await b.txt("#out-siddham")));
+});
+
+await guard("empty", async () => {
+  await b.click(on("openImageCardDrawer"), 1200);
+  await b.retype("#tr-input", "");
+  let before = b.files();
+  await b.click(on("downloadSiddhamPng"), 1500);
+  ok("清空后下载不出旧图", (await b.newFile(before, 1200)) === null);
+  await b.click(on("exportQuickSingleDocx"), 800);
+  ok("清空后导不出旧文档", (await b.newFile(before, 800)) === null);
+  const draft = await b.val("#doc-input");
+  await b.click(on("sendCurrentToLectureTab"));
+  const claims = await b.ev(`(() => { const e = document.getElementById("doc-notice"); return getComputedStyle(e).display !== "none" && e.textContent.includes("追加"); })()`);
+  ok("清空后不谎称已追加", draft === (await b.val("#doc-input")) && !claims);
+  await b.ev(`BSTApp.switchTab("translit", document.querySelector('.nav-tab'))`);
+});
+
+await guard("wrap", async () => {
+  // The sign is followed by a space, which would hide the fault: switch it off.
+  await b.ev(`(() => { const e = document.getElementById("tr-sign"); e.checked = false; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await b.retype("#tr-input", "oṃāḥhūṃ".repeat(11));
+  await sleep(900);
+  await b.ev("window.__drawn = []");
+  await b.choose("#card-theme", "white");
+  await sleep(1500);
+  const drawn = await b.ev("window.__drawn");
+  const sidd = drawn.filter((t) => /[\u{11580}-\u{115FF}]/u.test(t));
+  const broken = sidd.filter((t) => COMBINING.test(t) || /\u{115BF}$/u.test(t));
+  ok("无空格长串换行不拆字", sidd.length > 1 && broken.length === 0, JSON.stringify(broken));
+  await b.retype("#tr-input", "bhrūṃ");
+  await b.ev(`(() => { const e = document.getElementById("card-zh-note"); e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await sleep(500);
+  const before = b.files();
+  await b.click(on("downloadSiddhamPng"), 800);
+  const f = await b.newFile(before);
+  ok("图片文件名不丢字母", f && /bhrUM/.test(f), f);
+  const im = fs.readFileSync(f);
+  ok("图片是完整 PNG", im.readUInt32BE(0) === 0x89504e47 && im.readUInt32BE(16) >= 900);
+  if (await b.click(on("copySiddhamPng"), 1200)) {
+    await b.allowClipboardRead();
+    const types = await b.ev("navigator.clipboard.read().then((i) => i[0].types.join())");
+    ok("可直接复制图片", /image\/png/.test(types), types);
+  } else ok("可直接复制图片", false, "没有这个按钮");
+});
+
+await guard("long", async () => {
+  await b.ev(`(() => { if (document.getElementById("card-drawer").open) document.getElementById("card-drawer").open = false; })()`);
+  await b.retype("#tr-input", "hūṃ");
+  await b.ev(`(() => { const e = document.getElementById("tr-input"); e.value = "oṃ ".repeat(50000); e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const t0 = Date.now();
+  await sleep(400);
+  const n = await b.ev(`document.getElementById("out-deva").offsetHeight && document.getElementById("out-iast").textContent.length`);
+  ok("十五万字不换行也不卡住网页", Date.now() - t0 < 8000, Date.now() - t0);
+  ok("十五万字长文照常转写", n === 150000, n);
+  await b.click(on("openImageCardDrawer"), 1500);
+  const msg = await b.txt("#card-preview-wrap");
+  ok("过长时明说不能制图", /较长|分段/.test(msg), msg || "（无提示）");
+});
+
+await guard("lines", async () => {
+  await b.choose("#tr-source", "hk");
+  await b.retype("#tr-input", "Mahāmudrā");
+  ok("选 HK 时贴入 IAST，词首不读错", (await b.txt("#out-iast")) === "mahāmudrā", await b.txt("#out-iast"));
+  for (const [source, text, kinds] of [["siddham", "\u{115C1}\n\u{11580}", "SDI"], ["iast", "\u200c\noṃ", "SDI"], ["iast", "1. 光明真言\noṃ", "ZSDI"]]) {
+    await b.choose("#tr-source", source);
+    await b.ev(`(() => { const e = document.getElementById("tr-sign"); if (!e.checked) e.click(); })()`);
+    await b.retype("#tr-input", text);
+    // Catch what the export button hands to the Word builder.
+    const got = await b.ev(`(async () => {
+      const keep = BSTDocxExport.buildDocxBytes; let seen = "没有导出";
+      BSTDocxExport.buildDocxBytes = (t, o) => { seen = t; return keep(t, o); };
+      document.querySelector('[onclick*="exportQuickSingleDocx("]').click();
+      await new Promise((r) => setTimeout(r, 500));
+      BSTDocxExport.buildDocxBytes = keep;
+      return seen;
+    })()`);
+    const tags = got.split("\n").map((l) => ({ "[SI": "S", "[DE": "D", "[IA": "I", "[ZH": "Z" })[l.slice(0, 3)] || "").join("");
+    ok("首行是" + { SDI: source === "siddham" ? "吉祥符" : "零宽符", ZSDI: "带编号的汉文标题" }[kinds] + "也能导出 Word", tags === kinds && got.includes("\u{115C1}"), got);
+  }
+  await b.choose("#tr-source", "iast");
+});
+
+const COLUMNS = ["siddham", "deva", "iast", "hk", "slp1"];
+const columns = () => b.ev(`JSON.stringify(${JSON.stringify(COLUMNS)}.map((k) => document.getElementById("out-" + k).textContent))`).then(JSON.parse);
+const exported = async (name) => {
+  for (const f of b.files()) fs.rmSync(`${b.downloads}/${f}`); // a second file of the same name would overwrite the first
+  const had = b.files();
+  await b.click(on(name), 600);
+  return docxText(fs.readFileSync(await b.newFile(had)));
+};
+const notice = (id) => b.ev(`(() => { const e = document.getElementById("${id}"); return getComputedStyle(e).display === "none" ? "" : e.textContent; })()`);
+
+await guard("each line", async () => {
+  await b.ev(`BSTApp.switchTab("translit")`);
+  for (const [scheme, first, second, word] of [
+    ["hk", "Namo bhagavatyai āryaprajñāpāramitāyai ||", "oM maNipadme hUM", "नमो भगवत्यै"],
+    ["slp1", "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||", "hUM", "अमोघ वैरोचन"],
+    ["hk", "a A i I u U", "hūṃ", "अ आ इ ई उ ऊ"],
+  ]) {
+    await b.choose("#tr-source", scheme);
+    await b.retype("#tr-input", first);
+    const alone = await columns();
+    await b.retype("#tr-input", first + "\n" + second);
+    const both = await columns();
+    const doc = await exported("exportQuickSingleDocx");
+    ok(`追加一行 ${second} 后，前一行五栏与 Word 都不变（${scheme}）`,
+      alone[1].includes(word) && both.every((t, i) => t.startsWith(alone[i] + "\n")) && alone.slice(0, 3).every((t) => doc.includes(t)), both.join(" / "));
+  }
+  await b.choose("#tr-source", "hk");
+  await b.retype("#tr-input", "A vi ra hūṃ khaṃ ||");
+  ok("选 HK 时贴入句首大写的 IAST，首字 A 仍是短音，并说明有两种读法", (await b.txt("#out-iast")) === "a vi ra hūṃ khaṃ ||" && /两种读法/.test(await notice("tr-notice")), await notice("tr-notice"));
+  await b.click("#tr-notice button:nth-of-type(2)");
+  ok("可一键改读长音", (await b.txt("#out-iast")) === "ā vi ra hūṃ khaṃ ||" && !/两种读法/.test(await notice("tr-notice")), await b.txt("#out-iast"));
+  for (const [scheme, t] of [["devanagari", "हूं hUM"], ["siddham", HUM + " hUM"]]) {
+    await b.choose("#tr-source", scheme);
+    await b.retype("#tr-input", t);
+    ok(`${scheme} 里夹写 hUM 有提示`, /夹有罗马字母/.test(await notice("tr-notice")), await notice("tr-notice"));
+  }
+});
+
+await guard("paste", async () => {
+  const paste = async (text) => {
+    await b.ev(`(() => { const t = document.createElement("textarea"); t.value = ${JSON.stringify(text)}; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); })()`);
+    await b.click("#tr-input", 60);
+    await b.ev(`document.querySelector("#tr-input").select()`);
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "v", code: "KeyV", modifiers: 2, windowsVirtualKeyCode: 86, commands: ["paste"] });
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "v", code: "KeyV", modifiers: 2, windowsVirtualKeyCode: 86 });
+    await sleep(250);
+  };
+  await b.choose("#tr-source", "hk");
+  await paste("Atha khalu\nTārā");
+  ok("选 HK 时贴入整篇 IAST，自动改输入方式并说明", (await b.val("#tr-source")) === "iast" && (await b.txt("#out-iast")) === "atha khalu\ntārā" && /已改为 IAST/.test(await notice("tr-notice")), await b.txt("#out-iast"));
+  await b.click("#tr-notice button");
+  ok("可以改回 HK", (await b.val("#tr-source")) === "hk" && (await b.txt("#out-iast")) === "ātha khalu\ntārā", await b.txt("#out-iast"));
+  await paste("Arya\nhUM\nhūṃ");
+  ok("贴入含 HK 的文字，不动输入方式", (await b.val("#tr-source")) === "hk" && (await b.txt("#out-iast")) === "ārya\nhūṃ\nhūṃ", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "iast");
+});
+
+await guard("lecture draft", async () => {
+  const type = async (text) => {
+    await b.ev(`(() => { const e = document.getElementById("doc-input"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()`);
+    await b.type(text);
+    await sleep(150);
+  };
+  const append = async () => {
+    await b.ev(`BSTApp.switchTab("translit")`);
+    await b.click(`[onclick*="'seed_hum'"]`);
+    await b.click(on("sendCurrentToLectureTab"));
+  };
+  await b.ev(`BSTApp.switchTab("lecture")`);
+  await b.retype("#doc-input", "前段");
+  await append();
+  await b.click("#doc-notice button");
+  ok("追加后马上撤销，回到原稿", (await b.val("#doc-input")) === "前段", await b.val("#doc-input"));
+  await append();
+  await type("\n> 后来写的独立校记");
+  ok("追加后又写了新内容，撤销按钮即撤下", !(await b.ev(`!!document.querySelector("#doc-notice button")`)) && (await b.val("#doc-input")).includes("独立校记"));
+  await b.click(on("clearLecture"));
+  await type("新稿");
+  ok("清空后写了新稿，撤销按钮即撤下", !(await b.ev(`!!document.querySelector("#doc-notice button")`)) && (await b.val("#doc-input")) === "新稿", await b.val("#doc-input"));
+
+  await b.retype("#doc-title", "私人题目");
+  await b.choose("#doc-roman-mode", "hk");
+  await b.ev(`document.getElementById("doc-auto-deva").click()`);
+  await b.ev(`(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; })()`);
+  await type("再写");
+  const warned = await notice("doc-save");
+  await b.click(on("exportLectureDocx"), 600);
+  ok("草稿存不进时有提醒，且不被别的提示盖掉", /草稿未能保存/.test(warned) && (await notice("doc-save")) === warned, warned);
+  await b.ev("Storage.prototype.setItem = window.__set");
+  await type("又写");
+  ok("恢复保存后提醒撤下", (await notice("doc-save")) === "" && (await b.ev(`localStorage.getItem("bst-lecture-draft")`)).includes("又写"));
+  await b.click(on("loadLectureExample"));
+  const now = JSON.parse(await b.ev(`JSON.stringify([document.getElementById("doc-title").value, document.getElementById("doc-roman-mode").value, document.getElementById("doc-auto-deva").checked, localStorage.getItem("bst-lecture-draft")])`));
+  ok("换回示例时，标题、方式、设置与存稿一并清除", JSON.stringify(now) === `["梵汉真言对勘讲义","iast",true,null]`, JSON.stringify(now));
+
+  await b.click("#doc-notice button");
+  const back = JSON.parse(await b.ev(`JSON.stringify([document.getElementById("doc-title").value, document.getElementById("doc-roman-mode").value, document.getElementById("doc-auto-deva").checked, document.getElementById("doc-input").value, JSON.parse(localStorage.getItem("bst-lecture-draft")).title])`));
+  ok("误点换回示例可以撤销，正文、标题与设置都回来", JSON.stringify(back) === `["私人题目","hk",false,"新稿再写又写","私人题目"]`, JSON.stringify(back));
+  await b.click(on("loadLectureExample"));
+  await type("x");
+  ok("换回示例后又动笔，撤销按钮即撤下", !(await b.ev(`!!document.querySelector("#doc-notice button")`)));
+  await b.retype("#doc-input", "[HK] A hūṃ\n[HK] Arya hūṃ");
+  const seen = await b.txt("#doc-preview");
+  const doc = await exported("exportLectureDocx");
+  ok("标了 [HK] 的行，预览与 Word 都保住长音", [seen, doc].every((t) => t.includes("ā hūṃ") && t.includes("ārya hūṃ") && t.includes("आ हूं")), doc);
+  ok("并说明有两种读法", /两种读法/.test(await notice("doc-check")), await notice("doc-check"));
+  await b.click("#doc-check button:nth-of-type(2)");
+  ok("讲义里可一键改读短音", (await b.val("#doc-input")) === "[HK] a hūṃ\n[HK] arya hūṃ", await b.val("#doc-input"));
+  await b.retype("#doc-input", "[HK] oM\n[DEVA] ओं\n[HK] hUM");
+  ok("同段有自己写的天城体时，说明后句不再自动配", /空一行/.test(await notice("doc-check")), await notice("doc-check"));
+  await b.ev(`(() => { const e = document.getElementById("doc-input"); e.value = "[HK] hUM\\n".repeat(150); e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  ok("预览至多三百行，并注明从略", (await b.ev(`document.querySelectorAll("#doc-preview .pv-row").length`)) === 300 && /以下从略/.test(await b.txt("#doc-preview")), await b.ev(`document.querySelectorAll("#doc-preview .pv-row").length`));
+  await b.click(on("loadLectureExample"));
+});
+
+await guard("append", async () => {
+  await b.ev(`BSTApp.switchTab("lecture", document.querySelectorAll(".nav-tab")[1])`);
+  await b.choose("#doc-roman-mode", "hk");
+  await b.retype("#doc-input", "a vi ra hUM khaM ||");
+  const parse = `JSON.stringify(BSTDocxExport.parseCollationText(document.getElementById("doc-input").value, { romanInputScript: document.getElementById("doc-roman-mode").value })[0])`;
+  const first = await b.ev(parse);
+  await b.ev(`BSTApp.switchTab("translit", document.querySelector(".nav-tab"))`);
+  await b.click(`[onclick*="'seed_hrih'"]`);
+  await b.click(on("sendCurrentToLectureTab"));
+  ok("追加不改动原有各行的读法", first === (await b.ev(parse)) && (await b.val("#doc-roman-mode")) === "hk", await b.val("#doc-roman-mode"));
+  const last = await b.ev(`JSON.stringify(BSTDocxExport.parseCollationText(document.getElementById("doc-input").value, { romanInputScript: "hk" }).pop())`);
+  ok("追加的行按 IAST 读", last.includes("\u{115AE}\u{115BF}\u{115A8}\u{115B1}\u{115BE}"), last);
+  await b.choose("#doc-roman-mode", "hk");
+  await b.retype("#doc-input", "Namo bhagavatyai āryaprajñāpāramitāyai ||");
+  ok("讲义选 HK 时贴入 IAST，句首不读错", (await b.txt("#doc-preview")).includes("नमो"), await b.txt("#doc-preview"));
+  const lecture = await exported("exportLectureDocx");
+  ok("导出的讲义与预览读法相同", lecture.includes("नमो") && !lecture.includes("णमो"), lecture);
+  await b.choose("#doc-roman-mode", "iast");
+  await b.retype("#doc-input", "oM maNipadme hUM");
+  await b.click("#doc-check button");
+  ok("讲义里没有竖线的 HK 行标成 [HK]", (await b.val("#doc-input")) === "[HK] oM maNipadme hUM", await b.val("#doc-input"));
+  await b.retype("#doc-input", "vajra\n\nhUM khaM ||");
+  await sleep(500);
+  ok("讲义有分行预览", /vajra/.test(await b.ev(`(document.getElementById("doc-preview") || {}).textContent || ""`)));
+  await b.click("#doc-check button");
+  await sleep(400);
+  ok("讲义里的 HK 行可一键标注", /^\[HK\] hUM/m.test(await b.val("#doc-input")), await b.val("#doc-input"));
+  await b.click("#doc-check button");
+  await sleep(400);
+  ok("讲义里的无标记行可一键标注", /^\[IAST\] vajra/m.test(await b.val("#doc-input")), await b.val("#doc-input"));
+  await b.ev(`(() => { const e = document.getElementById("doc-input"); e.value += " x"; e.dispatchEvent(new Event("input", { bubbles: true })); location.reload(); })()`);
+  await sleep(1300);
+  ok("敲完立刻关掉再开，讲义草稿还在", /^\[IAST\] vajra[^]* x$/m.test(await b.val("#doc-input")), await b.val("#doc-input"));
+  await b.ev("localStorage.clear()");
+});
+
+await guard("content", async () => {
+  await b.open(page);
+  const all = await b.ev(`document.body.innerHTML + JSON.stringify([...document.querySelectorAll("input")].map((x) => x.placeholder + x.value))`);
+  ok("六字大明作「抳」", !all.includes("么柅"));
+  await b.click(`[onclick*="'mani'"]`);
+  ok("六字大明题签作「么抳钵讷铭」", (await b.val("#card-zh-note")).includes("么抳钵讷铭"), await b.val("#card-zh-note"));
+  ok("vaṃ 作「鑁」", all.includes("鑁 (vaṃ)"));
+  ok("不再称吽为大日如来种子字", !all.includes("吽（大日如来"));
+  ok("归敬句不再误引智慧轮译本", !all.includes("智慧轮"));
+  ok("页内有 OFL 与 MIT 全文", all.includes("SIL OPEN FONT LICENSE Version 1.1") && all.includes("Permission is hereby granted, free of charge"));
+  if (await b.ev(`typeof BSTApp.downloadFont`) === "function") {
+    const before = b.files();
+    await b.ev(`document.getElementById("font-guide").open = true`);
+    await b.click(on("downloadFont"));
+    const f = await b.newFile(before);
+    const sha = crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+    ok("网页内可取出完整字体", sha.startsWith("a384592b36df"), sha);
+  } else ok("网页内可取出完整字体", false, "没有这个功能");
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 2, mobile: true });
+  await sleep(300);
+  ok("窄屏不横溢", await b.ev("document.documentElement.scrollWidth <= innerWidth"), await b.ev("document.documentElement.scrollWidth"));
+});
+
+ok("全程无外部请求", b.requests.every((u) => /^(file|data|blob|chrome|edge|about)/.test(u)), b.requests.filter((u) => /^http/.test(u)).join());
+ok("全程无脚本报错", b.exceptions.length === 0, b.exceptions.join(" ; "));
+await b.close();
+
+// An older browser: no async clipboard, no CompressionStream, and copying refused.
+const old = await launch({
+  browser,
+  port: 9392,
+  preload: `delete window.CompressionStream; delete window.ClipboardItem;
+    Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined });
+    Document.prototype.execCommand = () => false;`,
+});
+await guard("old", async () => {
+  await old.open(page);
+  const before = old.files();
+  await old.click(on("exportQuickSingleDocx"));
+  const f = await old.newFile(before);
+  ok("旧浏览器照样能导出 Word", f && fs.readFileSync(f).readUInt32LE(0) === 0x04034b50);
+  await old.click(on("copyPlainText"));
+  const label = await old.txt(on("copyPlainText"));
+  const body = await old.ev("document.body.innerText");
+  ok("复制失败时不说已复制", !/已复制/.test(label) && /Ctrl\+C|⌘C/.test(body), label);
+  await old.ev(`BSTApp.insertAtCaret("ā")`);
+  ok("旧浏览器小键盘可用", (await old.val("#tr-input")).includes("ā"));
+  ok("旧浏览器无脚本报错", old.exceptions.length === 0, old.exceptions.join());
+});
+await old.close();
+
+console.log(`\n${pass} 项通过，${failed.length} 项不通过${failed.length ? "：" + failed.join("；") : ""}`);
+process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,234 @@
+// Page-only rules that have no Python counterpart. Run: node tests/test_modules.js
+"use strict";
+const assert = require("node:assert");
+const T = require("../src/translit.js");
+const I = require("../src/input_check.js");
+const D = require("../src/docx_export.js");
+const C = require("../src/image_card.js");
+
+// Citations next to Han characters stay as they are, in every roman scheme.
+for (const src of ["iast", "hk", "slp1"])
+  for (const t of ["参见T08n0251。", "見T18p0188c17、", "T08n0251经", "（T20n1050）"])
+    for (const dst of T.SUPPORTED_SCRIPTS) assert.strictEqual(T.convertScript(t, src, dst), t);
+
+// Long input must not overflow the call stack.
+assert.strictEqual(T.convertScript("oṃ ".repeat(50000), "iast", "iast").length, 150000);
+
+// Keypad letters in HK / SLP1 read back as the letter on the key.
+for (const key of ["ā", "ī", "ū", "ṛ", "ṝ", "ḷ", "ṅ", "ñ", "ṭ", "ḍ", "ṇ", "ś", "ṣ", "ṃ", "ḥ", "m̐", "|", "||"])
+  for (const scheme of ["iast", "hk", "slp1"])
+    assert.strictEqual(T.convertScript(I.mapKey(key, scheme), scheme, "iast"), key, key + " " + scheme);
+
+// IAST letters inside HK / SLP1 text give the same result in every column.
+const mixed = [["oṃ maṇipadme hūṃ", "hk"], ["hUṃ", "hk"], ["oṃ maṇipadme hUM", "hk"], ["hūṃ", "slp1"], ["Śrī", "hk"]];
+for (const [t, s] of mixed) {
+  const r = I.convertForPage(t, s, {});
+  const again = T.convertAll(r.iast, "iast", {});
+  assert.deepStrictEqual([r.siddham, r.devanagari, r.hk], [again.siddham, again.devanagari, again.hk], t);
+  assert.ok(!/\p{Script=Latin}/u.test(r.siddham), t);
+}
+assert.strictEqual(I.convertForPage("ｈūṃ｜｜", "iast", {}).iast, "hūṃ||");
+
+// Slips give a notice; correct text gives none.
+const action = (t, s) => (I.checkInput(t, s) || { actions: [] }).actions[0] || {};
+assert.strictEqual(action("hUM", "iast").source, "hk");
+assert.strictEqual(action("ziva", "iast").source, "hk");
+assert.strictEqual(action("हूं", "iast").source, "devanagari");
+assert.strictEqual(action("hUM", "devanagari").source, "hk");
+assert.strictEqual(action("om mani padme hum", "iast").text, "oṃ maṇi padme hūṃ");
+assert.strictEqual(action("hum", "hk").text, "hUM");
+assert.strictEqual(action("Namo buddhAya", "hk").text, "namo buddhAya");
+for (const [t, s] of [["a vi ra hūṃ khaṃ ||", "iast"], ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "iast"], ["oM vajrapANi hUM", "hk"],
+  ["TIkA SaT RSi AH", "hk"], ["हूं", "devanagari"], ["vajra", "iast"], ["", "iast"], ["参见T08n0251。", "iast"], ["吽", "iast"]])
+  assert.strictEqual(I.checkInput(t, s), null, t);
+
+assert.ok(I.checkInput("हूं ā", "devanagari") && I.checkInput("\u{115AE}\u{115B3}\u{115BD}ṃ", "siddham"));
+assert.strictEqual(I.checkInput("हूं see p. 3", "devanagari"), null);
+
+// IAST pasted while HK / SLP1 is selected: capitals at the head of a word carry no value.
+for (const t of ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "Mahāmudrā", "Tārā", "Avalokiteśvara", "Sukhāvatī", "Dharmakāya",
+  "Guhyasamāja", "Ārya Tārā", "Om maṇipadme Hum", "Śrī Vajrapāṇi", "OṂ MAṆIPADME HŪṂ", "OṂ VAJRA HŪṂ", "Maha\u0304mudra\u0304"])
+  for (const s of ["hk", "slp1"]) {
+    const want = T.convertAll(t.normalize("NFC"), "iast", {});
+    assert.deepStrictEqual(I.convertForPage(t, s, {}), want, t + " " + s);
+    assert.ok(I.checkInput(t, s).text.includes("已按 IAST 转写"), t);
+    if (s === "hk") assert.strictEqual(I.hkToIast(t), want.iast);
+  }
+// Both kinds side by side: each word is read in its own spelling.
+for (const [t, want] of [["Mahāmudrā hUM", "mahāmudrā hūṃ"], ["oṃ AH hūṃ", "oṃ āḥ hūṃ"], ["hUṃ", "hūṃ"], ["kRṣNa", "kṛṣṇa"],
+  ["zrī", "śrī"], ["Tārā zUnyatA", "tārā śūnyatā"]])
+  assert.strictEqual(I.convertForPage(t, "hk", {}).iast, want, t);
+
+// How a line is read depends on that line alone: adding lines never changes the ones already there.
+const NAMO = "Namo bhagavatyai āryaprajñāpāramitāyai ||";
+const LIGHT = "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||";
+const SAMPLE = [NAMO, LIGHT, "oM maNipadme hUM", "hUM", "hūṃ", "a A i I u U", "A vi ra hUM khaM", "Arya", "Atha khalu", "Gate gate", "amogha vairocana",
+  "oṃ vairocana hUM", "A hūṃ", "Arya hūṃ", "NamaH", "vAk. tat", "tato 'GguSTha", "'ham", "光明真言", "1. oṃ", "見T18p0188c17、", "maRipadme hUM", "BagavAn", ""];
+for (const s of T.SUPPORTED_SCRIPTS)
+  for (const a of SAMPLE) for (const b of SAMPLE) for (const sep of ["\n", "\r\n"]) {
+    if (!a) continue;
+    const [x, y, both] = [a, b, a + sep + b].map((t) => I.convertForPage(t, s, {}));
+    for (const k of T.SUPPORTED_SCRIPTS) assert.strictEqual(both[k], x[k] + sep + y[k], [s, k, a, b].join(" / "));
+  }
+// HK / SLP1 text without IAST letters goes through the engine untouched, passages in backquotes included.
+{
+  const bits = ["a", "A", "hUM", "ai", "gh", "N", "Arya", "Atha", "~", "R", "`", "`x\ny`", "光", "1", ".", "||", "'", " ", " ", "\n", "\r\n", "T18n0861", "z", "~"];
+  let x = 3;
+  for (let k = 0; k < 20000; k++) {
+    let t = "x";
+    for (let i = 0; i < 10; i++) t += bits[(x = (x * 16807) % 2147483647) % bits.length];
+    for (const s of ["hk", "slp1"]) assert.deepStrictEqual(I.convertForPage(t, s, {}), T.convertAll(t, s, {}), t);
+  }
+}
+
+// Page 1 and page 2 readings of one line: [text, scheme chosen, scheme on the line itself ([HK])].
+for (const [t, page, tagged] of [
+  ["A", "ā", "ā"], ["A hUM", "ā hūṃ", "ā hūṃ"], ["A hūṃ", "a hūṃ", "ā hūṃ"], ["A vi ra hūṃ khaṃ", "a vi ra hūṃ khaṃ", "ā vi ra hūṃ khaṃ"], ["oṃ A hUM", "oṃ ā hūṃ", "oṃ ā hūṃ"], ["Arya hUM", "ārya hūṃ", "ārya hūṃ"], ["Arya hūṃ", "ārya hūṃ", "ārya hūṃ"],
+  ["oṃ Aḥ hūṃ", "oṃ aḥ hūṃ", "oṃ āḥ hūṃ"], ["Rddhi rūpaṃ", "ṛddhi rūpaṃ", "ṛddhi rūpaṃ"], ["Atmā", "ātmā", "ātmā"], ["U~ ṃ", "ūm̐ ṃ", "ūm̐ ṃ"],
+  [NAMO, NAMO.toLowerCase(), NAMO.toLowerCase()], ["Tārā Rūpaṃ", "tārā rūpaṃ", "tārā rūpaṃ"], ["Na ca rūpaṃ", "na ca rūpaṃ", "na ca rūpaṃ"],
+  ["Sa ca rūpaṃ", "sa ca rūpaṃ", "sa ca rūpaṃ"], ["Tatra rūpaṃ", "tatra rūpaṃ", "tatra rūpaṃ"], ["Akāro mukhaṃ", "akāro mukhaṃ", "akāro mukhaṃ"],
+  ["Atha khalu bhagavān", "atha khalu bhagavān", "ātha khalu bhagavān"], ["Iti buddhaḥ", "iti buddhaḥ", "īti buddhaḥ"],
+]) {
+  assert.strictEqual(I.convertForPage(t, "hk", {}).iast, page, t);
+  assert.strictEqual(I.hkToIast(t), page, t);
+  assert.strictEqual(I.hkToIast(t, true), tagged, "[HK] " + t);
+  assert.strictEqual(D.parseCollationText("[HK] " + t, { hkToIast: I.hkToIast })[0].lines.pop().text, tagged, "[HK] " + t);
+}
+assert.strictEqual(I.convertForPage("oṃ amogha vairocana hUM", "slp1", {}).iast, "oṃ amogha vairocana hūṃ");
+
+// A word with two readings always gets a notice; either button settles it, and the notice is then gone.
+for (const [t, s, own, iast] of [["oṃ A hUM", "hk", "oṃ ā hūṃ", "oṃ a hūṃ"], ["Arya hūṃ", "hk", "ārya hūṃ", "arya hūṃ"],
+  ["oṃ Aḥ hūṃ\noM vajra hUM", "hk", "oṃ āḥ hūṃ\noṃ vajra hūṃ", "oṃ aḥ hūṃ\noṃ vajra hūṃ"], ["Arya hūṃ", "slp1", "ārya hūṃ", "arya hūṃ"]]) {
+  const n = I.checkInput(t, s);
+  assert.ok(n.text.includes("两种读法"), n.text);
+  [own, iast].forEach((want, i) => {
+    assert.strictEqual(I.convertForPage(n.actions[i].text, s, {}).iast, want, t);
+    assert.ok(!(I.checkInput(n.actions[i].text, s) || { text: "" }).text.includes("两种读法"), n.actions[i].text);
+  });
+}
+for (const [t, own] of [["Atha khalu bhagavān", "ātha khalu bhagavān"], ["A hūṃ", "ā hūṃ"], ["A vi ra hūṃ khaṃ", "ā vi ra hūṃ khaṃ"]]) {
+  const n = I.checkInput(t, "hk"); // all IAST: the switch comes first
+  assert.ok(n.level === "info" && n.text.includes("两种读法") && n.actions[0].source === "iast" && I.convertForPage(n.actions[1].text, "hk", {}).iast === own, t);
+}
+// The offer to switch to IAST appears only where no line is HK / SLP1.
+const offersIast = (t, s) => I.checkInput(t, s).actions.some((a) => a.source === "iast");
+assert.ok(offersIast(NAMO, "hk") && offersIast(LIGHT, "slp1") && offersIast("Atha khalu\n" + NAMO, "hk") && offersIast("amogha vairocana\nhūṃ", "slp1"));
+for (const t of [NAMO + "\noM maNipadme hUM", "a A i I u U\nhūṃ", "hūṃ\nArya", "oṃ vairocana hUM"]) assert.ok(!offersIast(t, "hk"), t);
+assert.ok(!/各栏结果一致/.test(I.checkInput(LIGHT + "\nhUM", "slp1").text));
+assert.ok(I.needsIastMode("Atha khalu\n" + NAMO, "hk") && I.needsIastMode("amogha vairocana\nhūṃ", "slp1"));
+for (const t of [NAMO, "Arya\nhūṃ", "hūṃ\nhUM", "Atha khalu", "a vi ra\nhūṃ"]) assert.ok(!I.needsIastMode(t, "hk"), t);
+assert.strictEqual(action("oM\nNamo buddhAya\nTārā", "hk").text, "oM\nnamo buddhAya\nTārā");
+assert.strictEqual(action("amogha vairocana", "slp1").text, "amoGa vErocana");
+assert.strictEqual(I.checkInput("oM maRipadme hUM", "slp1"), null);
+for (const t of ["हूं hUM", "हूं hum"]) assert.ok(I.checkInput(t, "devanagari"), t);
+assert.ok(I.checkInput("\u{115AE}\u{115B3}\u{115BD} hUM", "siddham"));
+assert.strictEqual(I.checkInput("हूं T18n0861 `hUM` https://a.b/hUM", "devanagari"), null);
+
+// Sentence-case capitals in HK / SLP1 are pointed out; words that do begin with ā ī ū ṛ ṭ ḍ ṣ are not.
+for (const [t, s, want] of [["Ratnasambhava", "hk", "ratnasambhava"], ["Namo AmitAbhAya", "hk", "namo amitAbhAya"], ["Sarva", "hk", "sarva"],
+  ["Svaha", "hk", "svaha"], ["DhAraNI", "hk", "dhAraNI"], ["Tryambaka", "hk", "tryambaka"], ["Namo buddhAya", "slp1", "namo buddhAya"]])
+  assert.strictEqual(action(t, s).text, want, t);
+for (const t of ["Arya Izvara Urdhva Atman", "RSi Rta Rddhi", "SaT SaDakSara SoDaza SaNmukha SThIvana SaM", "TIkA ThaM DAkinI Damaru DAka", "tato 'GguSTha", "Ga Ja Na GaM"])
+  assert.strictEqual(I.checkInput(t, "hk"), null, t);
+
+// Outputs keep step line by line; the opening sign stands before the first Siddham letter.
+const SIGN = T.SIDDHAM_SIGN_INVOCATION;
+const A = "\u{11580}";
+for (const [t, s, want] of [
+  [SIGN + "\n" + A, "siddham", [[SIGN + " " + A, true]]],
+  ["\u200c\noṃ", "iast", [[SIGN + " \u{1158C}\u{115BD}", true]]],
+  ["1. 光明真言\r\na\r\n\r\na", "iast", [["1. 光明真言", false], [SIGN + " " + A, true], ["", false], [A, true]]],
+  ["光明真言：a", "iast", [["光明真言：" + SIGN + " " + A, true]]],
+  [SIGN + " a", "iast", [[SIGN + " " + A, true]]],
+  ["吽", "iast", [["吽", false]]],
+  ["a\n||\n光明 ||", "iast", [[SIGN + " " + A, true], ["\u{115C3}", true], ["光明 \u{115C3}", false]]],
+])
+  assert.deepStrictEqual(I.outputLines(I.convertForPage(t, s, { prependSiddhamSign: true })).map((l) => [l.siddham, l.sanskrit]), want, t);
+{
+  const bits = ["a", "hUM", "ṃ", "光", "1", ".", "||", "'", " ", "\n", "\r\n", "\r", "\t", "\u200c", "\ufeff", SIGN, A, "अ", "`", "T18n0861", "M"];
+  let x = 11;
+  for (let k = 0; k < 20000; k++) {
+    let t = "";
+    for (let i = 0; i < 9; i++) t += bits[(x = (x * 16807) % 2147483647) % bits.length];
+    for (const s of T.SUPPORTED_SCRIPTS)
+      for (const l of I.outputLines(I.convertForPage(t, s, { prependSiddhamSign: k % 2 === 0 })))
+        assert.ok([l.siddham, l.devanagari, l.iast].every((v) => typeof v === "string"));
+  }
+}
+
+// Line breaks fall only between complete written units.
+const ctx = { measureText: (t) => ({ width: Array.from(t).length * 10 }) };
+const startsMark = /^[\p{M}\u{115AF}-\u{115C9}।॥|]/u;
+const endsVirama = /[\u{115BF}्]$/u;
+const cons = ["k", "kh", "g", "ṅ", "c", "j", "ñ", "ṭ", "ṇ", "t", "dh", "n", "p", "bh", "m", "y", "r", "l", "v", "ś", "ṣ", "s", "h"];
+let seed = 7;
+const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+for (let k = 0; k < 3000; k++) {
+  let s = "";
+  for (let i = 0; i < 12; i++) {
+    for (let c = rnd(4); c > 0; c--) s += cons[rnd(cons.length)];
+    s += ["a", "ā", "i", "ī", "u", "ū", "ṛ", "e", "ai", "o", "au"][rnd(11)] + ["", "", "ṃ", "ḥ", "m̐"][rnd(5)] + (rnd(9) === 0 ? " || " : "");
+  }
+  for (const dst of ["siddham", "devanagari", "iast"]) {
+    const text = T.convertScript(s, "iast", dst);
+    assert.strictEqual(C.splitBreakUnits(text).join(""), text);
+    const lines = C.wrapTextLine(ctx, text, 90 + rnd(120));
+    assert.strictEqual(lines.join("").replace(/\s/g, ""), text.replace(/\s/g, ""));
+    for (const ln of lines.slice(1)) assert.ok(!startsMark.test(ln), JSON.stringify([text, ln]));
+    for (const ln of lines.slice(0, -1)) assert.ok(!endsVirama.test(ln), JSON.stringify([text, ln]));
+  }
+}
+
+// Word paste fragment: inline, font name present, no language tag, text escaped.
+const frag = D.buildWordPasteFragment("\u{11580}\u{115BD}\n<b>");
+assert.ok(frag.includes("Noto Sans Siddham") && frag.includes("<br>") && frag.includes("&lt;b&gt;") && !/lang=|<p|<div/.test(frag));
+
+// Lecture lines.
+const tracks = (t, mode) => D.parseCollationText(t, { romanInputScript: mode || "iast" }).map((b) => b.lines.map((l) => l.track).join("+")).join("/");
+assert.strictEqual(tracks("[HK] hUM"), "siddham+devanagari+iast");
+assert.strictEqual(tracks("[IAST] vajra"), "siddham+devanagari+iast");
+assert.strictEqual(tracks("The Heart Sutra", "hk"), "chinese");
+assert.ok(D.isUntaggedLatinLine("vajra") && !D.isUntaggedLatinLine("The Heart Sutra") && !D.isUntaggedLatinLine("[IAST] vajra"));
+assert.strictEqual(tracks("siddhaM hAlAhalaM", "hk"), "siddham+devanagari+iast");
+for (const [t, mode, want] of [
+  ["oM maNipadme hUM", "iast", "hk"], ["a vi ra hUM khaM", "iast", "hk"], ["hUM", "iast", "hk"], ["tadyathA gate gate pAragate", "iast", "hk"],
+  ["siddhaM hAlAhalaM natvA", "iast", "hk"], ["[IAST] oM maNipadme hUM", "iast", "hk"], ["[IAST] hUM", "hk", "hk"],
+  ["vajra", "iast", "plain"], ["gate gate", "iast", "plain"], ["Namo ratnatrayAya", "hk", "capitals"], ["[HK] Namo buddhAya", "iast", "capitals"],
+  ["oṃ maṇipadme hūṃ", "iast", ""], ["[HK] hUM", "iast", ""], ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "hk", ""],
+  ["[HK] A hūṃ", "iast", "doubts"], ["[HK] Arya hūṃ", "iast", "doubts"], ["[HK] Atha khalu bhagavān", "iast", "doubts"], ["Atha khalu bhagavān", "hk", "doubts"],
+  ["[HK] Arya hUM", "iast", ""], ["[HK] A", "hk", ""], ["[HK] ā hūṃ", "iast", ""],
+  ["The Heart Sutra", "iast", ""], ["The Heart Sutra", "hk", ""], ["# hUM", "iast", ""], ["揭帝 hUM", "iast", ""], ["> hUM", "iast", ""],
+]) {
+  const r = I.checkLectureLines(t, mode, D);
+  assert.strictEqual(Object.keys(r).filter((k) => r[k].length).join(), want, t + " / " + mode);
+}
+assert.strictEqual(I.tagLine("[IAST] hUM", "HK"), "[HK] hUM");
+assert.strictEqual(I.lowerLineCapitals("[HK] Namo buddhAya"), "[HK] namo buddhAya");
+assert.deepStrictEqual(["own", "iast"].map((k) => I.settleLectureLine("[HK] A hūṃ", k)), ["[HK] ā hūṃ", "[HK] a hūṃ"]);
+assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhūṃ ||", "hk", D).doubts, [0]); // beside an IAST line
+assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhUM ||", "hk", D).doubts, []);
+
+// The compatibility setting is written with and without an embedded font.
+(async () => {
+  for (const font of [null, new Uint8Array(64)]) {
+    const z = Buffer.from(await D.buildDocxBytes("oṃ", { siddhamFontBytes: font, embedSiddhamFont: Boolean(font) }));
+    const names = []; // from the central directory
+    for (let at = z.readUInt32LE(z.length - 6); z.readUInt32LE(at) === 0x02014b50; ) {
+      const n = z.readUInt16LE(at + 28);
+      names.push(z.toString("utf8", at + 46, at + 46 + n));
+      at += 46 + n + z.readUInt16LE(at + 30) + z.readUInt16LE(at + 32);
+    }
+    assert.strictEqual(new Set(names).size, names.length, "a part is stored twice: " + names);
+    assert.ok(names.includes("word/settings.xml"));
+    assert.strictEqual(names.includes("word/fontTable.xml"), Boolean(font));
+  }
+  // The exported file reads HK lines the same way as the preview does.
+  const { docxText } = await import("./browser/docx_text.mjs");
+  for (const t of ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "[HK] Namo bhagavatyai āryaprajñāpāramitāyai ||"]) {
+    const opts = { romanInputScript: "hk", hkToIast: I.hkToIast };
+    const body = docxText(Buffer.from(await D.buildDocxBytes(t, opts)));
+    for (const l of D.parseCollationText(t, opts)[0].lines) assert.ok(body.includes(l.text.split(" ")[0]), l.text);
+    assert.ok(body.includes("नमो") && !body.includes("णमो"), body);
+  }
+  console.log("PASS: page-only rules");
+})();

@@ -12,14 +12,16 @@ import socket
 import tempfile
 import webbrowser
 
-from .exporter import export_docx, export_html
+from .exporter import export_docx, export_html, find_collation_conflicts
 from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
+from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts
 from .terminology import audit_terminology, load_terminology
 from .translit import SUPPORTED_SCRIPTS, convert_script
 
 MAX_BODY_BYTES = 1_048_576  # 1 MiB request payload ceiling
 MAX_RESULT_ITEMS = 500
+MAX_SHOWN_CONFLICTS = 8
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 
@@ -186,11 +188,13 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
     font-size: 1.5rem;
     color: #3B2314;
     word-break: break-word;
+    white-space: pre-wrap;
   }
   .deva-out {
     font-family: "Noto Serif Devanagari", "Nirmala UI", serif;
     font-size: 1.25rem;
     color: #4A3728;
+    white-space: pre-wrap;
   }
   .mono-out {
     font-family: "Times New Roman", monospace;
@@ -314,6 +318,10 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
     cursor: pointer;
   }
   .copy-btn:hover { border-color: var(--primary); color: var(--primary); }
+  .copy-btn + .copy-btn { margin-left: 0.35rem; }
+  .copy-note { font-size: 0.84rem; color: var(--muted); margin-top: 0.35rem; }
+  .ask-box { border-color: #F79009; background: #FFFAEB; }
+  .ask-box ul { margin: 0.4rem 0; padding-left: 1.3rem; }
 </style>
 </head>
 <body>
@@ -504,22 +512,95 @@ function tryHkDemo() {
   document.getElementById('tr-input').value = 'a vi ra hUM khaM ||';
   runTranslit();
 }
+function flashButton(btn, label) {
+  if (btn.dataset.label === undefined) btn.dataset.label = btn.textContent;
+  btn.textContent = label;
+  clearTimeout(btn.flashTimer);
+  btn.flashTimer = setTimeout(() => { btn.textContent = btn.dataset.label; }, 1800);
+}
+function selectForManualCopy(btn, el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  flashButton(btn, '未能自动复制，文字已选中，请按 Ctrl+C');
+}
 async function copyCardText(btn, targetId) {
   const el = document.getElementById(targetId);
   if (!el) return;
-  const txt = el.textContent || '';
   try {
-    await navigator.clipboard.writeText(txt);
-    const old = btn.textContent;
-    btn.textContent = '已复制';
-    setTimeout(() => { btn.textContent = old; }, 1400);
+    await navigator.clipboard.writeText(el.textContent || '');
+    flashButton(btn, '已复制');
   } catch (_err) {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
+    selectForManualCopy(btn, el);
   }
+}
+// Word gives plain Siddham text a fallback font that cannot stack conjuncts, so the font has to travel with the text.
+// Inline spans and <br> keep a paste inside the current paragraph. No lang attribute: with lang="sa-IN" Word ignores
+// the font name.
+function siddhamForWord(text) {
+  return text.split(/\r\n|\r|\n/).map(line =>
+    line.split(/([\u{11580}-\u{115FF}][\u{11580}-\u{115FF}\s\u200C\u200D]*)/u).map((part, i) =>
+      i % 2 ? `<span style="font-family:'Noto Sans Siddham';font-size:16pt">${esc(part)}</span>` : esc(part)
+    ).join('')
+  ).join('<br>');
+}
+function copyThroughEvent(plain, html) {
+  const host = document.createElement('span');
+  host.textContent = 'x';
+  host.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:pre;';
+  document.body.appendChild(host);
+  const range = document.createRange();
+  range.selectNodeContents(host);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  let written = false;
+  const onCopy = (e) => {
+    if (!e.clipboardData) return;
+    e.clipboardData.setData('text/plain', plain);
+    e.clipboardData.setData('text/html', html);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    written = true;
+  };
+  document.addEventListener('copy', onCopy, true);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_err) { ok = false; }
+  document.removeEventListener('copy', onCopy, true);
+  sel.removeAllRanges();
+  host.remove();
+  return ok && written;
+}
+function copySiddhamForWord(btn) {
+  const el = document.getElementById('out-sidd');
+  if (!el) return;
+  const txt = el.textContent || '';
+  if (copyThroughEvent(txt, siddhamForWord(txt))) flashButton(btn, '已复制，可到 Word 里粘贴');
+  else selectForManualCopy(btn, el);
+}
+const SCHEME_NAMES = {iast: 'IAST', hk: 'Harvard-Kyoto (HK)', slp1: 'SLP1'};
+function conflictList(conflicts, total) {
+  const more = total > conflicts.length ? `<li>另有 ${total - conflicts.length} 行</li>` : '';
+  return '<ul>' + conflicts.map(c =>
+    `<li>第 ${c.line} 行：<span class="mono-out">${esc(c.text)}</span>（${c.tokens.map(esc).join('、')}）</li>`
+  ).join('') + more + '</ul>';
+}
+function askAboutScheme(data) {
+  const picked = data.conflicts[0].selected;
+  const other = data.conflicts[0].suggested;
+  document.getElementById('tr-results').innerHTML = `<div class="box ask-box" id="tr-ask">
+    <b>请先核对输入源文字。</b>现在选的是 ${SCHEME_NAMES[picked]}，下面各行的写法像 ${SCHEME_NAMES[other]}：
+    ${conflictList(data.conflicts, data.conflict_total)}
+    <button type="button" class="action" id="tr-use-other">全文按 ${SCHEME_NAMES[other]} 转写</button>
+    <button type="button" class="action accent-btn" id="tr-keep">维持 ${SCHEME_NAMES[picked]}，照样转写</button>
+    <div class="copy-note">两种写法混在一起时，请分开转写，每次一种。</div></div>`;
+  document.getElementById('tr-use-other').onclick = () => {
+    document.getElementById('tr-source').value = other;
+    runTranslit(true);
+  };
+  document.getElementById('tr-keep').onclick = () => runTranslit(true);
 }
 async function postJSON(url, payload) {
   const res = await fetch(url, {
@@ -533,14 +614,15 @@ async function postJSON(url, payload) {
   }
   return data;
 }
-async function runTranslit() {
+async function runTranslit(confirmed = false) {
   try {
     const text = document.getElementById('tr-input').value;
     const source = document.getElementById('tr-source').value;
     const sign = document.getElementById('tr-sign').checked;
     const data = await postJSON('/api/translit', {text, source, prepend_siddham_sign: sign});
+    if (data.conflict_total && confirmed !== true) { askAboutScheme(data); return; }
     document.getElementById('tr-results').innerHTML = `
-      <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">复制</button></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div></div>
+      <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div><button type="button" class="copy-btn" onclick="copySiddhamForWord(this)">复制到 Word</button><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">只复制文字</button></div></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div><div class="copy-note">贴进 Word 之前，请先在本机安装 Noto Sans Siddham 字体。</div></div>
       <div class="box"><div class="box-head"><div class="box-label">天城体 (Devanāgarī)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-deva')">复制</button></div><div id="out-deva" class="deva-out">${esc(data.devanagari)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">标准 IAST</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-iast')">复制</button></div><div id="out-iast" class="mono-out">${esc(data.iast)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">Harvard-Kyoto (HK)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-hk')">复制</button></div><div id="out-hk" class="mono-out">${esc(data.hk)}</div></div>
@@ -662,10 +744,27 @@ async function loadRuleTable() {
     document.getElementById('tm-results').innerHTML = html;
   } catch (e) { renderError('tm-results', e.message); }
 }
-async function downloadExport(fmt) {
+async function downloadExport(fmt, confirmed = false) {
   try {
+    const text = document.getElementById('tm-input').value;
+    if (confirmed !== true) {
+      const chk = await postJSON('/api/export-check', {text});
+      if (chk.conflict_total) {
+        document.getElementById('tm-results').innerHTML = `<div class="box ask-box" id="tm-ask">
+          <b>导出之前请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>：
+          ${conflictList(chk.conflicts, chk.conflict_total)}
+          <button type="button" class="action accent-btn" id="tm-anyway">不改，照现在的文稿导出</button></div>`;
+        document.getElementById('tm-anyway').onclick = () => {
+          document.getElementById('tm-results').innerHTML = '';
+          downloadExport(fmt, true);
+        };
+        return;
+      }
+      const old = document.getElementById('tm-ask');
+      if (old) old.remove();
+    }
     const payload = {
-      text: document.getElementById('tm-input').value,
+      text,
       title: document.getElementById('tm-title').value || '梵汉佛典对勘译稿',
       auto_devanagari: document.getElementById('tm-deva').checked,
       auto_siddham: document.getElementById('tm-sidd').checked,
@@ -720,6 +819,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         self.end_headers()
         self.wfile.write(raw)
+
+    @staticmethod
+    def _conflict_fields(conflicts: list[SchemeConflict]) -> dict[str, object]:
+        return {"conflicts": [asdict(c) for c in conflicts[:MAX_SHOWN_CONFLICTS]], "conflict_total": len(conflicts)}
 
     def _verify_local_host_and_origin(self, is_post: bool = False) -> bool:
         """Prevent DNS-rebinding and cross-origin drive-by POST requests."""
@@ -811,7 +914,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 text = str(payload.get("text", ""))
                 source = str(payload.get("source", "iast"))
                 sign = _parse_bool(payload.get("prepend_siddham_sign"), False)
-                result = {
+                result: dict[str, object] = {
                     target: convert_script(
                         text,
                         source,
@@ -820,7 +923,12 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     )
                     for target in SUPPORTED_SCRIPTS
                 }
+                result |= self._conflict_fields(find_scheme_conflicts(text, source))
                 self._send_json(result)
+                return
+
+            if self.path == "/api/export-check":
+                self._send_json(self._conflict_fields(find_collation_conflicts(str(payload.get("text", "")))))
                 return
 
             if self.path == "/api/lint":
@@ -852,6 +960,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 script = str(payload.get("source_script", "iast"))
                 bhs = _parse_bool(payload.get("bhs_mode"), False)
                 analysis = analyze_verse(text, source_script=script, bhs_mode=bhs)
+                scheme_note = describe_conflicts(find_scheme_conflicts(text, script)).splitlines()
                 total_p = len(analysis.padas)
                 padas_out = []
                 for p in analysis.padas[:MAX_RESULT_ITEMS]:
@@ -865,8 +974,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         "meter_name": analysis.meter_name,
                         "meter_name_zh": analysis.meter_name_zh,
                         "is_valid": analysis.is_valid,
-                        "collation_warnings_zh": analysis.collation_warnings_zh,
-                        "collation_warnings_en": analysis.collation_warnings_en,
+                        "collation_warnings_zh": scheme_note[:1] + analysis.collation_warnings_zh,
+                        "collation_warnings_en": scheme_note[1:] + analysis.collation_warnings_en,
                         "padas": padas_out,
                         "total_count": total_p,
                         "truncated": total_p > MAX_RESULT_ITEMS,

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "buddhist-sanskrit-toolkit"
-version = "0.1.3"
+version = "0.1.4"
 description = "Computational philology toolkit for Sanskrit-Chinese Buddhist translation: IAST linter, Siddham/Devanagari converter, Chandas meter analyzer, Taisho-attested Tang-Song terminology guard, and multi-script OpenXML (.docx) typesetter."
 readme = "README.md"
 license = { text = "MIT" }

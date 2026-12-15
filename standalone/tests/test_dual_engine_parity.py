@@ -1,0 +1,432 @@
+"""Parity of the standalone JavaScript engine with the Python package in this repository (``../../src``).
+
+1. Transliteration: fixed mantras and edge strings over all script pairs, the 1,904 vowel / mark syllables, the
+   1,089 two-consonant clusters, 500 random phrases, and 30,000 random strings of letters, quotes and punctuation.
+   The number of cases actually run is printed.
+2. Lecture parsing and font segmentation on 600 random lectures.
+3. The generated .docx: well-formed parts, one font in all four slots, embedded font restored byte for byte.
+4. Character and wording boundary of every text file in this project and in a fresh build of the deliverable.
+
+Registered differences (the page is meant to differ from the Python package here):
+- Devanāgarī is bound to Nirmala UI instead of Noto Serif Devanagari;
+- in HK lectures a line with English words ("The Heart Sutra") stays ordinary text.
+On top of the engine the page applies rules of its own (src/input_check.js, checked by test_modules.js): IAST found in
+HK / SLP1 input is read as IAST, empty lines at the start are dropped, and the opening sign stands before the first
+Siddham letter instead of before a Chinese title.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = HERE.parent
+PY_TOOLKIT_SRC = PROJECT_ROOT.parent / "src"
+sys.path[:0] = [str(PY_TOOLKIT_SRC), str(PROJECT_ROOT)]
+
+import build  # noqa: E402
+import buddhist_sanskrit_toolkit  # noqa: E402
+from buddhist_sanskrit_toolkit import __version__ as PY_VERSION  # noqa: E402
+from buddhist_sanskrit_toolkit.exporter import parse_collation_text, segment_by_script  # noqa: E402
+from buddhist_sanskrit_toolkit.translit import (  # noqa: E402
+    CANDRABINDU_IAST,
+    CONSONANTS_CANONICAL,
+    SUPPORTED_SCRIPTS,
+    VOWELS_CANONICAL,
+    convert_script,
+)
+
+# An installed copy of the package must not stand in for the one next to this project.
+assert Path(buddhist_sanskrit_toolkit.__file__).resolve().is_relative_to(PY_TOOLKIT_SRC.resolve())
+
+TTF_PATH = PROJECT_ROOT / "assets" / "NotoSansSiddham-Regular.ttf"
+
+
+def build_cases() -> list[tuple[str, str, str, bool, bool, bool]]:
+    """Return tuples of (text, src, dst, prepend_sign, strip_sign, preserve_protected)."""
+    cases: list[tuple[str, str, str, bool, bool, bool]] = []
+
+    # 1. Core mantras, seeds, and edge strings across all 5x5 script pairs
+    core_iast = [
+        "a vi ra hūṃ khaṃ ||",
+        "oṃ",
+        "hūṃ",
+        f"hū{CANDRABINDU_IAST}",
+        "hrīḥ",
+        "bhrūṃ",
+        "trāṃ",
+        "prajñā",
+        "kṣa",
+        "jña",
+        "rka",
+        "kḷpta",
+        "kḹpta",
+        "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||",
+        "namo bhagavatyai āryaprajñāpāramitāyai ||\ntadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||",
+        "tārakā timiraṃ dīpo māyāvaśyāya budbudam |\nsvapnaṃ ca vidyud abhraṃ ca evaṃ draṣṭavya saṃskṛtam ||",
+        "'ham so 'ham iti ko 'pi | te\n'pi 'dharma' iti 'a' '' ''' 'x'y'",
+        "praüga aï a:i a:u ॐ 123 1.2",
+        "See `evaṁ śrutaṃ` at https://example.org/test?a=1 and T08n0251 or T18p0004a26.",
+        "r\u0325 r\u0325\u0304 l\u0325 l\u0325\u0304 ē ō ṁ Ṁ",
+    ]
+    for s in core_iast:
+        for dst in SUPPORTED_SCRIPTS:
+            cases.append((s, "iast", dst, False, False, True))
+            cases.append((s, "iast", dst, True, False, True))
+            mid = convert_script(s, "iast", dst)
+            for back in SUPPORTED_SCRIPTS:
+                cases.append((mid, dst, back, False, True, True))
+
+    # HK & SLP1 edge cases
+    hk_specials = [
+        "a vi ra hUM khaM ||",
+        "alRta klRpta klRRpta",
+        "pra:uga a:i",
+        "'ham so 'ham 'dharma' ko 'pi",
+    ]
+    for s in hk_specials:
+        for dst in SUPPORTED_SCRIPTS:
+            cases.append((s, "hk", dst, False, False, True))
+
+    slp1_specials = [
+        "1.2 3.14 dharma. dharma..",
+        "klxpta klXpta prajYA kza",
+        "'ham so 'ham 'dharma' ko 'pi",
+    ]
+    for s in slp1_specials:
+        for dst in SUPPORTED_SCRIPTS:
+            cases.append((s, "slp1", dst, False, False, True))
+
+    # Siddham NFD two-part vowels & CR vs LF invocation stripping
+    light_sidd = convert_script(
+        "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ko kau namo",
+        "iast",
+        "siddham",
+        prepend_siddham_sign=True,
+    )
+    light_sidd_nfd = unicodedata.normalize("NFD", light_sidd)
+    for dst in SUPPORTED_SCRIPTS:
+        cases.append((light_sidd_nfd, "siddham", dst, False, True, True))
+        cases.append(("\U000115C1 \U00011580\r\U000115C1 \U00011580\n\U000115C1 \U00011580", "siddham", dst, False, True, True))
+
+    # 2. Full 1,904 independent vowel + consonant-vowel + 4 mark states matrix
+    marks = ["", "ṃ", "ḥ", CANDRABINDU_IAST]
+    syllables: list[str] = []
+    for v in VOWELS_CANONICAL:
+        for m in marks:
+            syllables.append(v + m)
+    for c in CONSONANTS_CANONICAL:
+        for v in VOWELS_CANONICAL:
+            for m in marks:
+                syllables.append(c + v + m)
+    assert len(syllables) == (14 * 4 + 33 * 14 * 4)  # 1,904
+
+    for syl in syllables:
+        cases.append((syl, "iast", "siddham", False, False, False))
+        cases.append((syl, "iast", "devanagari", False, False, False))
+        sidd = convert_script(syl, "iast", "siddham", preserve_protected=False)
+        deva = convert_script(syl, "iast", "devanagari", preserve_protected=False)
+        cases.append((sidd, "siddham", "iast", False, False, False))
+        cases.append((deva, "devanagari", "iast", False, False, False))
+        cases.append((deva, "devanagari", "siddham", False, False, False))
+        cases.append((sidd, "siddham", "devanagari", False, False, False))
+
+    # 3. Full 33x33 = 1,089 biconsonantal cluster matrix
+    for c1 in CONSONANTS_CANONICAL:
+        for c2 in CONSONANTS_CANONICAL:
+            cluster = f"{c1}{c2}a"
+            cases.append((cluster, "iast", "siddham", False, False, False))
+            cases.append((cluster, "iast", "devanagari", False, False, False))
+            sidd = convert_script(cluster, "iast", "siddham", preserve_protected=False)
+            cases.append((sidd, "siddham", "devanagari", False, False, False))
+
+    # 4. 500 randomized Sanskrit phrases with avagrahas, quotes, line breaks, and punctuation
+    rng = random.Random(20261215)
+    atoms = [
+        "te", "so", "ko", "'pi", "'ham", "'tra", "evaṃ", "mayā", "śrutaṃ",
+        "'dharma'", "('saṃgha')", "prajñā", "hūṃ", "svāhā", "|", "||", "\n", "\r\n", "\r",
+    ]
+    for _ in range(500):
+        phrase = " ".join(rng.choices(atoms, k=rng.randint(4, 10)))
+        cases.append((phrase, "iast", "siddham", False, False, True))
+        cases.append((phrase, "iast", "devanagari", False, False, True))
+        sidd = convert_script(phrase, "iast", "siddham")
+        cases.append((sidd, "siddham", "devanagari", False, False, True))
+        cases.append((sidd, "siddham", "iast", False, False, True))
+
+    return cases
+
+
+def build_random_cases(count: int = 30000) -> list[tuple[str, str, str, bool, bool, bool]]:
+    """Dense edge strings, a part of them with a Taishō citation in the middle."""
+    rng = random.Random(5)
+    letters = list("aāiīuūṛeokgṅcjñṭḍṇtdnpbmyrlvśṣshṃḥAIURMHTDNSGJzfxwq")
+    marks = ["'", "\u2019", "\u2018", "\u02bc", "|", "||", ".", "..", ",", ":", ";", "!", "?", "(", ")", "[", "]",
+             "\u3002", "\uff0c", "\u3001", "\uff08", "\uff09", "\u300c", "\u300d", "\u201c", "\u201d", " ", " ", "\n", "\t",
+             CANDRABINDU_IAST, "1", "2", "\u00b2", "\u2460", "\u2081", "\u0967", "T", "n", "\u6c49", "\u0964", "\u0965", "\u3000"]
+    out = []
+    for _ in range(count):
+        text = "".join(rng.choices(letters + marks, k=rng.randint(2, 12)))
+        if rng.random() < 0.1:
+            at = rng.randint(0, len(text))
+            text = text[:at] + rng.choice(["T08n0251", "T20n1050a", "T18p0188c17", "T08n02512"]) + text[at:]
+        src = rng.choice(["iast", "hk", "slp1"])
+        out.append((text, src, rng.choice(SUPPORTED_SCRIPTS), rng.random() < 0.2, rng.random() < 0.2, True))
+    return out
+
+
+def build_lectures(count: int = 600) -> list[str]:
+    rng = random.Random(11)
+    lines = [
+        "# 光明真言", "oṃ maṇipadme hūṃ ||", "gate gate pāragate", "vajra", "a", "hūṃ", "南无佛", "> 校记一则。",
+        "[IAST] vajra", "[ZH] 汉文", "[NOTE] 一则", "[SIDD] 𑖮𑖳𑖽", "[DEVA] हूं", "हूं", "𑖮𑖳𑖽", "The Heart Sutra",
+        "namo buddhāya |", "吽 hūṃ", "", "", "[HK] oM maNipadme hUM", "[hk] hUM ||", "[HK] 见T08n0251经 oM",
+    ]
+    return ["\n".join(rng.choices(lines, k=rng.randint(1, 14))) for _ in range(count)]
+
+
+def run_node_batch(cases: list, lectures: list[str], out_docx_path: Path) -> dict:
+    node_runner = f"""
+const fs = require("fs");
+const translit = require({json.dumps((PROJECT_ROOT / "src" / "translit.js").as_posix())});
+const docxExp = require({json.dumps((PROJECT_ROOT / "src" / "docx_export.js").as_posix())});
+
+async function main() {{
+  const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+  const results = payload.cases.map(([txt, src, dst, prep, strip, prot]) =>
+    translit.convertScript(txt, src, dst, {{
+      prependSiddhamSign: prep,
+      stripSiddhamSign: strip,
+      preserveProtected: prot,
+    }})
+  );
+
+  // Also test segmentByScript & parseCollationText & buildDocxBytes with embedded TTF
+  const ttfB64 = fs.readFileSync({json.dumps(TTF_PATH.as_posix())}).toString("base64");
+  const sampleDocText = [
+    "# 般若波罗蜜多心经真言",
+    "",
+    "namo bhagavatyai āryaprajñāpāramitāyai ||",
+    "tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||",
+    "揭帝 揭帝 般罗揭帝 般罗僧揭帝 菩提 僧莎诃",
+    "> 校记：唐玄奘译本 T08n0251。",
+  ].join("\\n");
+
+  const docxBytes = await docxExp.buildDocxBytes(sampleDocText, {{
+    title: "梵汉对勘测试讲义",
+    autoDevanagari: true,
+    autoSiddham: true,
+    prependSiddhamSign: true,
+    embedSiddhamFont: true,
+    siddhamFontBase64: ttfB64,
+  }});
+  fs.writeFileSync(payload.outDocx, Buffer.from(docxBytes));
+
+  const segSample = docxExp.segmentByScript("𑖮𑖳𑖽 हूं hūṃ 吽（种子字）");
+  const parsedBlocks = docxExp.parseCollationText(sampleDocText, {{
+    autoDevanagari: true,
+    autoSiddham: true,
+    prependSiddhamSign: true,
+  }});
+
+  const lectures = payload.lectures.map((t, i) => docxExp.parseCollationText(t, {{
+    autoDevanagari: true, autoSiddham: true, prependSiddhamSign: i % 2 === 1 }}));
+  const segs = payload.lectures.map((t) => docxExp.segmentByScript(t));
+  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs }}));
+}}
+main().catch((e) => {{ console.error(e); process.exit(1); }});
+"""
+    proc = subprocess.run(
+        ["node", "-e", node_runner],
+        input=json.dumps({"cases": cases, "lectures": lectures, "outDocx": out_docx_path.as_posix()}),
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def verify_docx_and_odttf(docx_path: Path) -> None:
+    orig_ttf = TTF_PATH.read_bytes()
+    orig_sha = hashlib.sha256(orig_ttf).hexdigest()
+
+    with zipfile.ZipFile(docx_path, "r") as zf:
+        names = set(zf.namelist())
+        assert len(names) == len(zf.namelist()), "a part is stored twice; Word calls such a file damaged"
+        expected_parts = {
+            "[Content_Types].xml",
+            "_rels/.rels",
+            "word/document.xml",
+            "word/_rels/document.xml.rels",
+            "word/styles.xml",
+            "word/settings.xml",
+            "word/fontTable.xml",
+            "word/_rels/fontTable.xml.rels",
+            "word/fonts/NotoSansSiddham.odttf",
+        }
+        assert expected_parts.issubset(names), f"Missing parts: {expected_parts - names}"
+
+        # Parse every XML part to guarantee well-formed XML 1.0
+        for name in names:
+            if name.endswith((".xml", ".rels")):
+                ET.fromstring(zf.read(name))
+
+        # Check four-slot font consistency in document.xml
+        ns = {
+            "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+            "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        }
+        doc_root = ET.fromstring(zf.read("word/document.xml"))
+        rfonts_els = doc_root.findall(".//w:rFonts", ns)
+        assert len(rfonts_els) >= 5
+        for rf in rfonts_els:
+            slots = {
+                rf.attrib.get(f"{{{ns['w']}}}{k}")
+                for k in ("ascii", "hAnsi", "eastAsia", "cs")
+            }
+            assert len(slots) == 1, f"Mismatched 4 font slots: {rf.attrib}"
+
+        # Verify fontTable.xml embedRegular fontKey and de-obfuscate ODTTF back to original TTF
+        ft_root = ET.fromstring(zf.read("word/fontTable.xml"))
+        embed_el = ft_root.find(".//w:font[@w:name='Noto Sans Siddham']/w:embedRegular", ns)
+        assert embed_el is not None, "Missing w:embedRegular for Noto Sans Siddham"
+        font_key = embed_el.attrib[f"{{{ns['w']}}}fontKey"]
+        hex_str = font_key.strip("{}").replace("-", "")
+        assert len(hex_str) == 32
+        guid_bytes = bytes.fromhex(hex_str)
+        rev_key = guid_bytes[::-1]
+
+        odttf = bytearray(zf.read("word/fonts/NotoSansSiddham.odttf"))
+        assert len(odttf) == len(orig_ttf)
+        # Verify first 4 bytes ARE obfuscated (not raw 0x00010000 TrueType sfnt header)
+        assert bytes(odttf[:4]) != orig_ttf[:4], "ODTTF header was not obfuscated!"
+        for i in range(16):
+            odttf[i] ^= rev_key[i]
+            odttf[i + 16] ^= rev_key[i]
+        restored_sha = hashlib.sha256(bytes(odttf)).hexdigest()
+        assert restored_sha == orig_sha, "De-obfuscated ODTTF does not match original TTF SHA-256!"
+
+
+def verify_codepoint_and_term_boundaries(dist_dir: Path) -> None:
+    # Stored as code points so that this file passes its own scan
+    prohibited_words = [
+        "".join(map(chr, (0x0074, 0x0069, 0x0062, 0x0065, 0x0074))),
+        "".join(map(chr, (0x85CF, 0x6587))),
+        "".join(map(chr, (0x85CF, 0x8BED))),
+        "".join(map(chr, (0x85CF, 0x4F20))),
+        "".join(map(chr, (0x5A01, 0x5229))),
+    ]
+
+    suffixes = {".js", ".mjs", ".py", ".html", ".txt", ".md"}
+    scan_files = [p for base in (PROJECT_ROOT / "src", PROJECT_ROOT / "assets", HERE, dist_dir) for p in base.rglob("*") if p.suffix in suffixes]
+    assert len(scan_files) >= 12
+    for fp in scan_files:
+        content = fp.read_text(encoding="utf-8")
+        low = content.lower()
+        for pw in prohibited_words:
+            assert pw not in low, f"Boundary violation '{pw}' found in {fp.name}"
+        for idx, ch in enumerate(content):
+            cp = ord(ch)
+            assert not (0x0F00 <= cp <= 0x0FFF), f"Unexpected script U+{cp:04X} in {fp.name}:{idx}"
+            assert not (0x0600 <= cp <= 0x06FF), f"Unexpected Arabic U+{cp:04X} in {fp.name}:{idx}"
+            assert not (0x0C00 <= cp <= 0x0C7F), f"Unexpected Telugu U+{cp:04X} in {fp.name}:{idx}"
+            if cp < 0x20:
+                assert ch in ("\t", "\n", "\r"), f"Control char U+{cp:04X} in {fp.name}:{idx}"
+
+
+def main() -> None:
+    cases = build_cases() + build_random_cases()
+    lectures = build_lectures()
+    print(f"Prepared {len(cases):,} transliteration parity cases. Running Node vs Python v{PY_VERSION}...")
+
+    tmp_docx = HERE / "_tmp_parity_check.docx"
+    try:
+        node_out = run_node_batch(cases, lectures, tmp_docx)
+        js_results = node_out["results"]
+        assert len(js_results) == len(cases)
+
+        mismatches = []
+        for idx, (case, js_val) in enumerate(zip(cases, js_results)):
+            txt, src, dst, prep, strip, prot = case
+            py_val = convert_script(
+                txt,
+                src,
+                dst,
+                prepend_siddham_sign=prep,
+                strip_siddham_sign=strip,
+                preserve_protected=prot,
+            )
+            if py_val != js_val:
+                mismatches.append((idx, case, py_val, js_val))
+                if len(mismatches) >= 10:
+                    break
+
+        if mismatches:
+            for idx, case, py_val, js_val in mismatches:
+                print(f"MISMATCH #{idx}: case={case!r}\n  PY={py_val!r}\n  JS={js_val!r}")
+            sys.exit(1)
+
+        print(f"PASS: {len(cases):,}/{len(cases):,} transliteration cases 100% identical to Python v{PY_VERSION}!")
+
+        # Check segment_by_script parity
+        py_segs = [
+            {"scriptClass": s.script_class, "text": s.text}
+            for s in segment_by_script("𑖮𑖳𑖽 हूं hūṃ 吽（种子字）")
+        ]
+        assert node_out["segSample"] == py_segs, f"Segment mismatch: {node_out['segSample']} vs {py_segs}"
+
+        # Check parse_collation_text parity
+        sample_doc = (
+            "# 般若波罗蜜多心经真言\n\n"
+            "namo bhagavatyai āryaprajñāpāramitāyai ||\n"
+            "tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||\n"
+            "揭帝 揭帝 般罗揭帝 般罗僧揭帝 菩提 僧莎诃\n"
+            "> 校记：唐玄奘译本 T08n0251。"
+        )
+        py_blocks = [
+            {"heading": b.heading, "lines": [{"track": ln.track, "text": ln.text} for ln in b.lines]}
+            for b in parse_collation_text(
+                sample_doc, auto_devanagari=True, auto_siddham=True, prepend_siddham_sign=True
+            )
+        ]
+        assert node_out["parsedBlocks"] == py_blocks, "Collation block parser mismatch!"
+        print("PASS: segmentByScript & parseCollationText 100% identical to Python exporter.py!")
+
+        for i, (text, js_blocks, js_segs) in enumerate(zip(lectures, node_out["lectures"], node_out["segs"])):
+            py_blocks = [
+                {"heading": b.heading, "lines": [{"track": ln.track, "text": ln.text} for ln in b.lines]}
+                for b in parse_collation_text(
+                    text, auto_devanagari=True, auto_siddham=True, prepend_siddham_sign=i % 2 == 1
+                )
+            ]
+            assert js_blocks == py_blocks, f"Lecture differs: {text!r}"
+            assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
+        print(f"PASS: {len(lectures)} random lectures parsed and segmented identically.")
+
+        verify_docx_and_odttf(tmp_docx)
+        print(
+            f"PASS: OpenXML .docx ({tmp_docx.stat().st_size / 1024:.1f} KB) well-formed, 4-slot fonts verified, "
+            "and ODTTF de-obfuscated SHA-256 matches NotoSansSiddham-Regular.ttf!"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build.check(Path(tmp), build.assemble(Path(tmp)))
+            verify_codepoint_and_term_boundaries(Path(tmp))
+        print("PASS: Code-point & terminology boundary scan clean (0 violations).")
+    finally:
+        if tmp_docx.exists():
+            tmp_docx.unlink()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,6 @@
+from contextlib import redirect_stderr
 from http.client import HTTPConnection
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -8,7 +10,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from buddhist_sanskrit_toolkit.cli import main
-from buddhist_sanskrit_toolkit.exporter import export_docx, export_html, parse_collation_text
+from buddhist_sanskrit_toolkit.exporter import export_docx, export_html, find_collation_conflicts, parse_collation_text
 from buddhist_sanskrit_toolkit.web import WorkbenchHandler, _ExclusiveThreadingHTTPServer, _parse_bool
 
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -58,6 +60,62 @@ class TestExporterWebAndCLI(unittest.TestCase):
         note_sidd = "[NOTE] 校记引𑖀字\n[IAST] namo buddhāya |"
         blk_ns = parse_collation_text(note_sidd, auto_devanagari=True, auto_siddham=True)
         self.assertEqual([t.track for t in blk_ns[0].lines], ["note", "siddham", "devanagari", "iast"])
+
+    def test_hk_tag_is_converted_to_iast_first(self) -> None:
+        full = [("siddham", "𑖌𑖽 𑖦𑖜𑖰𑖢𑖟𑖿𑖦𑖸 𑖮𑖳𑖽"), ("devanagari", "ओं मणिपद्मे हूं"), ("iast", "oṃ maṇipadme hūṃ")]
+        for tail, shown in (("", ("", "", "")), (" ||", (" 𑗃", " ॥", " ||"))):
+            blocks = parse_collation_text(f"[HK] oM maNipadme hUM{tail}")
+            self.assertEqual([(t.track, t.text) for t in blocks[0].lines], [(k, v + s) for (k, v), s in zip(full, shown)])
+        self.assertEqual([t.text for t in parse_collation_text("[hk] hUM")[0].lines], ["𑖮𑖳𑖽", "हूं", "hūṃ"])
+        mixed = parse_collation_text("[IAST] hūṃ\n[HK] hUM 见T08n0251经\n[ZH] 吽")[0].lines
+        self.assertEqual([t.text for t in mixed if t.track == "iast"], ["hūṃ", "hūṃ 见T08n0251经"])
+        # A hand-set track still switches off the automatic one
+        self.assertEqual([t.track for t in parse_collation_text("[SIDD] 𑖮𑖳𑖽\n[HK] hUM")[0].lines], ["siddham", "devanagari", "iast"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "draft.md"
+            src.write_text("[HK] oM maNipadme hUM\n唵 摩抳 钵讷铭 吽", encoding="utf-8")
+            for ext, part in (("docx", "word/document.xml"), ("html", None)):
+                out = Path(tmp) / f"out.{ext}"
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    self.assertEqual(main(["export", "-f", str(src), "-o", str(out)]), 0)
+                self.assertEqual(err.getvalue(), "")
+                if part:
+                    with zipfile.ZipFile(out) as zf:
+                        body = zf.read(part).decode("utf-8")
+                else:
+                    body = out.read_text(encoding="utf-8")
+                for text in ("ओं मणिपद्मे हूं", "oṃ maṇipadme hūṃ", "𑖌𑖽 𑖦𑖜𑖰𑖢𑖟𑖿𑖦𑖸 𑖮𑖳𑖽"):
+                    self.assertIn(text, body)
+                self.assertNotIn("[HK]", body)
+
+    def test_draft_lines_in_the_wrong_scheme_are_reported(self) -> None:
+        draft = (
+            "# oM hUM\n"
+            "oM maNipadme hUM ||\n"
+            "oM maNipadme hUM\n"
+            "[HK] oṃ maṇipadme hūṃ\n"
+            "[IAST] hUM\n"
+            "> oM hUM\n"
+            "[HK] oM hUM\n"
+            "oṃ maṇipadme hūṃ ||\n"
+            "The Heart Sutra by Mr McDonald\n"
+            "吽 hUM\n"
+        )
+        found = find_collation_conflicts(draft)
+        self.assertEqual([(c.line, c.selected, c.suggested) for c in found],
+                         [(2, "iast", "hk"), (3, "iast", "hk"), (4, "hk", "iast"), (5, "iast", "hk")])
+
+    def test_cli_warns_on_stderr_and_keeps_stdout_and_exit_code(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.txt"
+            for text, scheme, expect in (("oṃ", "hk", True), ("hUM", "iast", True), ("hUM", "hk", False), ("hūṃ", "iast", False)):
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    self.assertEqual(main(["convert", text, "-s", scheme, "-t", "devanagari", "-o", str(out)]), 0)
+                self.assertEqual("Warning" in err.getvalue(), expect, text)
+                self.assertNotIn("Warning", out.read_text(encoding="utf-8"))
 
     def test_cli_bom_preservation_non_overwriting_bak_and_bad_custom_schema(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -164,6 +222,26 @@ class TestExporterWebAndCLI(unittest.TestCase):
             resp4.read()
             self.assertEqual(resp4.status, 403)
             conn4.close()
+
+            # Conflicting romanization is reported next to the results; the results themselves do not change
+            def ask(path: str, payload: dict) -> dict:
+                c = HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("POST", path, body=json.dumps(payload).encode("utf-8"),
+                          headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"})
+                data = json.loads(c.getresponse().read().decode("utf-8"))
+                c.close()
+                return data
+
+            wrong = ask("/api/translit", {"text": "oṃ maṇipadme hūṃ", "source": "hk"})
+            self.assertEqual((wrong["conflict_total"], wrong["conflicts"][0]["suggested"]), (1, "iast"))
+            right = ask("/api/translit", {"text": "oM maNipadme hUM", "source": "hk"})
+            self.assertEqual((right["conflict_total"], right["devanagari"]), (0, "ओं मणिपद्मे हूं"))
+            self.assertEqual(ask("/api/export-check", {"text": "[HK] oM hUM"})["conflict_total"], 0)
+            self.assertEqual(ask("/api/export-check", {"text": "oM hUM ||"})["conflict_total"], 1)
+            many = ask("/api/translit", {"text": "hūṃ\n" * 30, "source": "hk"})
+            self.assertEqual((many["conflict_total"], len(many["conflicts"])), (30, 8))
+            meter = ask("/api/meter", {"text": "tArakA timiraM dIpo mAyAvazyAya budbudam |", "source_script": "iast"})
+            self.assertIn("Harvard-Kyoto", meter["collation_warnings_zh"][0])
 
             # Second instance binding to the exact same port must fail cleanly rather than silently sharing
             self.assertEqual(main(["web", "--port", str(port), "--no-browser"]), 2)

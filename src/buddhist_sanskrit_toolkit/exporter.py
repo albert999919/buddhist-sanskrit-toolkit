@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from .linter import _classify_line_as_sanskrit
+from .scheme_check import SchemeConflict, _blank_protected_spans, check_line, conflicts_in_lines
 from .translit import convert_script
 
 FONT_LATIN = "Times New Roman"
@@ -111,12 +112,13 @@ def segment_by_script(text: str) -> list[TextSegment]:
 
 _EXPLICIT_PREFIX_MAP = {
     "iast": "iast",
+    "hk": "iast",  # converted to IAST first
     "deva": "devanagari",
     "sidd": "siddham",
     "zh": "chinese",
     "note": "note",
 }
-_EXPLICIT_PREFIX_RE = re.compile(r"^\[(iast|deva|sidd|zh|note)\]\s*(.*)$", re.IGNORECASE)
+_EXPLICIT_PREFIX_RE = re.compile(r"^\[(iast|hk|deva|sidd|zh|note)\]\s*(.*)$", re.IGNORECASE)
 
 
 def parse_collation_text(
@@ -128,8 +130,9 @@ def parse_collation_text(
 ) -> list[CollationBlock]:
     """Parse structured Markdown/plain-text Sanskrit-Chinese blocks while preserving line order.
 
-    Supports both LF and CRLF blank lines, optional explicit prefixes (``[IAST]``, ``[DEVA]``,
-    ``[SIDD]``, ``[ZH]``, ``[NOTE]``), and avoids misclassifying English prose lines as Sanskrit.
+    Supports both LF and CRLF blank lines, optional explicit prefixes (``[IAST]``, ``[HK]``, ``[DEVA]``,
+    ``[SIDD]``, ``[ZH]``, ``[NOTE]``), and avoids misclassifying English prose lines as Sanskrit. A ``[HK]``
+    line is converted to IAST and then treated like an ``[IAST]`` line.
     """
     normalized = text.strip()
     if not normalized:
@@ -172,6 +175,8 @@ def parse_collation_text(
             if m_pref is not None:
                 track = _EXPLICIT_PREFIX_MAP[m_pref.group(1).lower()]
                 content = m_pref.group(2).strip()
+                if m_pref.group(1).lower() == "hk":
+                    content = convert_script(content, "hk", "iast")
                 if track == "iast":
                     emit_sidd = auto_siddham and not has_explicit_sidd
                     _append_iast_with_auto_tracks(
@@ -213,6 +218,31 @@ def parse_collation_text(
         blocks.append(blk)
 
     return blocks
+
+
+def find_collation_conflicts(text: str) -> list[SchemeConflict]:
+    """List draft lines whose romanization does not fit the way ``parse_collation_text`` reads them.
+
+    Covers ``[HK]`` lines with IAST letters, and lines read as IAST (or kept as plain prose) that look like
+    Harvard-Kyoto and lack the ``[HK]`` tag. Headings, notes and other tracks are left out.
+    """
+    lines: list[tuple[int, str, str]] = []
+    for number, raw in enumerate(_blank_protected_spans(text).splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith(("#", ">")):
+            continue
+        m_pref = _EXPLICIT_PREFIX_RE.match(line)
+        if m_pref is not None:
+            tag = m_pref.group(1).lower()
+            if tag in ("iast", "hk"):
+                lines.append((number, m_pref.group(2), tag))
+            continue
+        if any(_classify_char(c) not in (None, "latin") for c in line):
+            continue
+        words = re.findall(r"[^\W\d_]+", line)
+        if _classify_line_as_sanskrit(line) or 2 * len(check_line(line, "iast")[0]) >= len(words) > 0:
+            lines.append((number, line, "iast"))
+    return conflicts_in_lines(lines)
 
 
 def _append_iast_with_auto_tracks(

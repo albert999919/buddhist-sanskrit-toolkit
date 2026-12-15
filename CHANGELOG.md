@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4] - 2026-12-15
+
+### Added
+- **Standalone page (`standalone/`)**: A single offline HTML page that needs no Python: script conversion with line-by-line HK/IAST detection, Siddham pictures, and Word handouts with the Siddham font embedded. This release ships edition 第二版二修 as `bst-standalone.zip`; sources, font, licences, build script and tests now live in this repository, and CI checks its engine against the Python package.
+- **`[HK]` tag in `bst export`**: A line tagged `[HK]` is converted to IAST and then gets the same Siddham, Devanāgarī and IAST tracks as an `[IAST]` line.
+- **Copy for Word in the workbench**: "复制到 Word" puts the font name Noto Sans Siddham on the clipboard together with the text, so conjuncts stack correctly in Word when that font is installed. The plain-text copy remains.
+- **Scheme warnings (`scheme_check.py`)**: IAST letters in text read as HK or SLP1, and Harvard-Kyoto spelling in text read as IAST, are reported. The workbench lists the lines and asks before converting or exporting; `bst convert`, `bst meter` and `bst export` warn on stderr, with unchanged output and exit codes.
+
+### Fixed
+- **Transliteration (`translit.py`)**: Taishō citations directly next to Han characters (`参见T08n0251经`) are now protected; Unicode word-boundary rules had let them be transliterated.
+- **Workbench (`web.py`)**: Siddham and Devanāgarī results keep their line breaks on screen; when the browser refuses to copy, the button says that the text is selected for manual copying.
+
 ## [0.1.3] - 2026-12-14
 
 ### Fixed

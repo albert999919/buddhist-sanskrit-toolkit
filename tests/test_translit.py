@@ -58,6 +58,18 @@ class TestTransliteration(unittest.TestCase):
         self.assertIn("T08n0251", deva)
         self.assertIn("T18p0004a26", deva)
 
+    def test_citations_next_to_han_characters_are_protected(self) -> None:
+        for text in ("见T08n0251经", "参见T18p0188c17。", "T20n1050云", "T08n0251", "（T08n0251a）", "T08n0251、T18p0004a26"):
+            for src in ("iast", "hk", "slp1"):
+                for dst in ("devanagari", "siddham", "iast", "hk", "slp1"):
+                    with self.subTest(text=text, src=src, dst=dst):
+                        self.assertEqual(convert_script(text, src, dst), text)
+        # Not citations: part of a longer identifier, too many digits, fullwidth digits
+        for text in ("xT08n0251y", "T08n02512", "T０8n0251"):
+            self.assertNotEqual(convert_script(text, "iast", "devanagari"), text)
+        self.assertEqual(convert_script("见 `oṃ` oṃ", "iast", "devanagari"), "见 `oṃ` ओं")
+        self.assertNotEqual(convert_script("见T08n0251", "iast", "devanagari", preserve_protected=False), "见T08n0251")
+
     def test_slp1_decimal_numbers_preserved(self) -> None:
         iast = convert_script("1.2 dharmaH ..", "slp1", "iast")
         self.assertEqual(iast, "1.2 dharmaḥ ||")

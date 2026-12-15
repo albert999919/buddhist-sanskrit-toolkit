@@ -17,9 +17,10 @@ import shutil
 import sys
 
 from . import __version__
-from .exporter import SUPPORTED_EXPORT_EXTENSIONS, export_docx, export_html
+from .exporter import SUPPORTED_EXPORT_EXTENSIONS, export_docx, export_html, find_collation_conflicts
 from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
+from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts
 from .terminology import audit_terminology, load_terminology
 from .translit import SUPPORTED_SCRIPTS, convert_script
 from .web import serve_workbench
@@ -59,6 +60,12 @@ def _read_input_text(text_arg: str | None, file_arg: str | None) -> str:
     if not sys.stdin.isatty():
         return sys.stdin.read()
     raise ValueError("Provide input text, --file PATH, or pipe via stdin.")
+
+
+def _warn_conflicts(conflicts: list[SchemeConflict], advice: str) -> None:
+    """Print to stderr only: stdout and the exit code stay as they are."""
+    if conflicts:
+        print(f"{describe_conflicts(conflicts)}\n{advice}", file=sys.stderr)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -144,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "convert":
             raw = _read_input_text(args.text, args.file)
+            _warn_conflicts(find_scheme_conflicts(raw, args.source), "请核对 -s 选项。 / Please check the -s option.")
             res = convert_script(
                 raw,
                 args.source,
@@ -241,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "meter":
             raw = _read_input_text(args.text, args.file)
+            _warn_conflicts(find_scheme_conflicts(raw, args.source), "请核对 -s 选项。 / Please check the -s option.")
             res_m = analyze_verse(raw, source_script=args.source, bhs_mode=args.bhs)
             if args.json:
                 payload = {
@@ -302,6 +311,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(
                     f"Unsupported output extension '{ext}'. Supported extensions: {sorted(SUPPORTED_EXPORT_EXTENSIONS)}"
                 )
+            _warn_conflicts(
+                find_collation_conflicts(raw),
+                "HK 写法的行请在行首加 [HK]，IAST 写法的行用 [IAST]。 / "
+                "Put [HK] before Harvard-Kyoto lines and [IAST] before IAST lines.",
+            )
             if ext in (".html", ".htm"):
                 export_html(
                     raw,

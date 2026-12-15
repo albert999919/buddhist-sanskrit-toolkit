@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+<meta name="renderer" content="webkit">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>梵典津梁 · 免安装双击即用版</title>
+<!--
+  梵典津梁 (Buddhist Sanskrit Toolkit) standalone page.
+  Code: MIT License. Embedded font: Noto Sans Siddham Regular 2.005, SIL Open Font License 1.1.
+  Both licence texts are in the "关于与许可" section at the end of this page.
+-->
+<script>
+/*__EMBEDDED_FONT_BOOTSTRAP__*/
+</script>
+<style>
+  :root {
+    --bg-page: #F6F3EC;
+    --bg-card: #FFFFFF;
+    --bg-warm: #FBF8F1;
+    --bg-sage: #F4F8F5;
+    --ink: #1F2328;
+    --ink-muted: #5C636E;
+    --siddham-ink: #2D1A0E;
+    --deva-ink: #463325;
+    --primary: #1B365D;
+    --primary-hover: #142847;
+    --sage: #23533D;
+    --sage-border: #C4D9CD;
+    --gold-accent: #8B5E2B;
+    --border: #DFD6C5;
+    --border-strong: #C9B99D;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #085D3A;
+    --warn-bg: #FFFAEB;
+    --warn-ink: #93370D;
+    --err-bg: #FEF3F2;
+    --err-ink: #B42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg-page);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "SimSun", sans-serif;
+    line-height: 1.65;
+  }
+  header {
+    background: linear-gradient(180deg, #1B365D 0%, #162C4C 100%);
+    color: #FFFFFF;
+    padding: 1.15rem 1.5rem;
+    border-bottom: 3px solid #C8B28E;
+  }
+  .header-inner {
+    max-width: 1080px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    font-family: "Songti SC", "SimSun", Georgia, serif;
+  }
+  .header-sub {
+    font-size: 0.88rem;
+    opacity: 0.9;
+    margin-top: 0.22rem;
+  }
+  .badge-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .status-pill {
+    display: inline-block;
+    font-size: 0.8rem;
+    padding: 0.24rem 0.68rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #F8F5EE;
+  }
+  .status-pill.ok {
+    background: #E6F6EC;
+    border-color: #9AD5B2;
+    color: #0F5332;
+    font-weight: 600;
+  }
+  button.status-pill { font-family: inherit; line-height: inherit; cursor: pointer; }
+  .status-pill.warn {
+    background: #FFF6E5;
+    border-color: #E8C98F;
+    color: #7A3E08;
+  }
+  main {
+    max-width: 1080px;
+    margin: 1.25rem auto 2.5rem;
+    padding: 0 1.1rem;
+  }
+  .nav-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.95rem;
+  }
+  .nav-tab {
+    border: 1px solid var(--border-strong);
+    background: #EFE9DC;
+    color: var(--ink);
+    padding: 0.56rem 1.15rem;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.96rem;
+    transition: all 0.15s ease;
+  }
+  .nav-tab:hover {
+    background: #E6DEC9;
+  }
+  .nav-tab.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 0 2px 5px rgba(27, 54, 93, 0.18);
+  }
+  .card-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.2rem 1.3rem;
+    box-shadow: 0 2px 8px rgba(31, 35, 40, 0.04);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Keypad & HK helper */
+  .keypad-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.32rem;
+    background: var(--bg-warm);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    margin-bottom: 0.7rem;
+  }
+  .bar-label {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--ink-muted);
+    margin-right: 0.25rem;
+  }
+  .key-btn {
+    border: 1px solid #D2C3A8;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: "Times New Roman", Georgia, serif;
+    font-size: 1.05rem;
+    min-width: 2.05rem;
+    padding: 0.18rem 0.45rem;
+    border-radius: 5px;
+    cursor: pointer;
+    line-height: 1.3;
+  }
+  .key-btn:hover {
+    background: #F1E7D2;
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  details.hk-box {
+    background: var(--bg-sage);
+    border: 1px solid var(--sage-border);
+    border-radius: 8px;
+    padding: 0.52rem 0.85rem;
+    margin-bottom: 0.85rem;
+    font-size: 0.89rem;
+  }
+  details.hk-box summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--sage);
+    user-select: none;
+  }
+  .hk-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.48rem;
+    margin-top: 0.5rem;
+    font-family: "Times New Roman", monospace;
+  }
+  .hk-chip {
+    background: #FFFFFF;
+    border: 1px solid #CFE0D6;
+    border-radius: 5px;
+    padding: 0.14rem 0.48rem;
+    font-size: 0.9rem;
+  }
+  .hk-note {
+    margin-top: 0.45rem;
+    color: #355243;
+    font-size: 0.85rem;
+  }
+  .preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.6rem;
+  }
+  .preset-pill {
+    border: 1px solid #CBB99B;
+    background: #FFFDF8;
+    color: var(--primary);
+    padding: 0.22rem 0.65rem;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.84rem;
+  }
+  .preset-pill.seed {
+    border-color: #C7B08A;
+    background: #FAF3E6;
+    color: #5E3A14;
+  }
+  .preset-pill:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 98px;
+    font-family: "Times New Roman", "BST Siddham Embedded", "Noto Serif Devanagari", "Nirmala UI", "SimSun", "Songti SC", serif;
+    font-size: 1.12rem;
+    line-height: 1.65;
+    padding: 0.72rem 0.85rem;
+    border: 1px solid #C7BCA8;
+    border-radius: 8px;
+    background: #FFFEFC;
+    color: var(--ink);
+    resize: vertical;
+  }
+  textarea:focus {
+    outline: 2px solid #2D5A9E;
+    border-color: transparent;
+  }
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin: 0.75rem 0;
+    font-size: 0.92rem;
+  }
+  select, input[type="text"] {
+    padding: 0.4rem 0.65rem;
+    border: 1px solid #C7BCA8;
+    border-radius: 6px;
+    font-size: 0.92rem;
+    background: #FFFFFF;
+    color: var(--ink);
+  }
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: #FFFFFF;
+    color: var(--ink);
+    padding: 0.45rem 0.9rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: all 0.14s ease;
+  }
+  .btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: #F6F8FB;
+  }
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
+  }
+  .btn-primary:hover {
+    background: var(--primary-hover);
+    color: #FFFFFF;
+  }
+  .btn-gold {
+    background: var(--gold-accent);
+    border-color: var(--gold-accent);
+    color: #FFFFFF;
+  }
+  .btn-gold:hover {
+    background: #724B20;
+    border-color: #724B20;
+    color: #FFFFFF;
+  }
+  .btn-sage {
+    background: var(--sage);
+    border-color: var(--sage);
+    color: #FFFFFF;
+  }
+  .btn-sage:hover {
+    background: #193F2E;
+    border-color: #193F2E;
+    color: #FFFFFF;
+  }
+  .btn-sm {
+    padding: 0.22rem 0.62rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .btn:disabled, .btn:disabled:hover {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-ok-flash {
+    background: #0F6A43 !important;
+    border-color: #0F6A43 !important;
+    color: #FFFFFF !important;
+  }
+
+  .notice-banner {
+    display: none;
+    padding: 0.62rem 0.9rem;
+    border-radius: 7px;
+    font-size: 0.89rem;
+    margin: 0.65rem 0;
+    border: 1px solid transparent;
+  }
+  .notice-banner.info {
+    background: #F0F5FF;
+    border-color: #B9D0F8;
+    color: #193B73;
+  }
+  .notice-banner.ok {
+    background: var(--ok-bg);
+    border-color: #A6E3C1;
+    color: var(--ok-ink);
+  }
+  .notice-banner.warn {
+    background: var(--warn-bg);
+    border-color: #F3D08E;
+    color: var(--warn-ink);
+  }
+  .notice-banner.err {
+    background: var(--err-bg);
+    border-color: #F5B5B0;
+    color: var(--err-ink);
+  }
+
+  /* Siddham Hero Output Card */
+  .siddham-hero {
+    border: 1.5px solid #CBB99B;
+    border-radius: 9px;
+    background: linear-gradient(180deg, #FCF9F2 0%, #F8F2E4 100%);
+    padding: 1rem 1.15rem;
+    margin-top: 0.8rem;
+  }
+  .hero-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+  }
+  .hero-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #5E4326;
+  }
+  .siddham-display {
+    font-family: "BST Siddham Embedded", "Noto Sans Siddham", sans-serif;
+    font-size: 2.25rem;
+    line-height: 2.15;
+    color: var(--siddham-ink);
+    padding: 0.45rem 0.25rem 0.6rem;
+    word-break: break-word;
+    white-space: pre-wrap;
+    min-height: 4.5rem;
+    max-height: 60vh;
+    overflow: auto;
+  }
+  .siddham-display:empty::before {
+    content: "在上方输入后，悉昙字即时显示在这里";
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 1rem;
+    color: #8A7F6E;
+  }
+  .siddham-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    padding-top: 0.7rem;
+    border-top: 1px dashed #D8C9AE;
+  }
+
+  /* Image Card Maker Drawer */
+  details.image-drawer {
+    margin-top: 0.85rem;
+    border: 1px solid #D3C3A7;
+    border-radius: 8px;
+    background: #FFFDF9;
+    padding: 0.7rem 1rem;
+  }
+  details.image-drawer summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: #5C3D1B;
+    font-size: 0.93rem;
+  }
+  .drawer-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin-top: 0.75rem;
+    font-size: 0.89rem;
+  }
+  .preview-stage {
+    margin-top: 0.85rem;
+    padding: 0.9rem;
+    border: 1px dashed #CFC2AA;
+    border-radius: 8px;
+    text-align: center;
+    background: repeating-conic-gradient(#EFECE4 0% 25%, #FAF8F3 0% 50%) 50% / 20px 20px;
+  }
+
+  .preview-stage img {
+    max-width: 100%;
+    max-height: 420px;
+    border-radius: 6px;
+    vertical-align: middle;
+  }
+  .preview-hint { color: var(--ink-muted); font-size: 0.9rem; }
+  .paste-size { display: inline-block; margin-top: 0.6rem; font-size: 0.86rem; color: var(--ink-muted); }
+  .sign-glyph { font-family: "BST Siddham Embedded"; line-height: 1; display: inline-block; height: 1em; vertical-align: baseline; }
+  .notice-action { margin-left: 0.6rem; }
+  .caption-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.92rem;
+    margin: 0.35rem 0 0.2rem;
+  }
+  .caption-row input { flex: 1; min-width: 220px; }
+  details.fold-box {
+    margin-top: 0.95rem;
+    background: #FFFDF9;
+    border: 1px solid #D3C3A7;
+    border-radius: 8px;
+    padding: 0.65rem 1rem;
+    font-size: 0.9rem;
+  }
+  details.fold-box summary { cursor: pointer; font-weight: 700; color: #5C3D1B; }
+  details.fold-box ol { margin: 0.5rem 0; padding-left: 1.5rem; }
+  details.fold-box pre {
+    max-height: 260px;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: #FAF7F0;
+    border: 1px solid #E5DDD0;
+    border-radius: 6px;
+    padding: 0.6rem 0.8rem;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.78rem;
+  }
+
+  /* Lecture preview: the lines exactly as they will go into Word */
+  .doc-preview {
+    margin-top: 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #FFFFFF;
+    padding: 0.6rem 0.9rem;
+    max-height: 420px;
+    overflow: auto;
+  }
+  .pv-block { padding: 0.35rem 0; border-bottom: 1px dashed #E5DDD0; }
+  .pv-block:last-child { border-bottom: 0; }
+  .pv-row { display: flex; align-items: baseline; gap: 0.6rem; }
+  .pv-tag { flex: none; width: 2.4rem; font-size: 0.75rem; color: #8A7F6E; }
+  .pv-text { white-space: pre-wrap; word-break: break-word; }
+  .pv-heading .pv-text { font-weight: 700; color: #2C4A3E; }
+  .pv-siddham .pv-text { font-family: "BST Siddham Embedded", "Noto Sans Siddham", sans-serif; font-size: 1.45rem; line-height: 1.9; color: #3B2314; }
+  .pv-devanagari .pv-text { font-family: "Noto Serif Devanagari", "Nirmala UI", "Kohinoor Devanagari", serif; font-size: 1.12rem; color: #4A3728; }
+  .pv-iast .pv-text { font-family: "Times New Roman", serif; font-style: italic; color: #1B365D; }
+  .pv-note .pv-text { font-size: 0.86rem; color: #57606A; }
+
+  /* Secondary 4-script output grid */
+  .script-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.85rem;
+  }
+  .out-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.72rem 0.9rem;
+    background: #FAF8F4;
+  }
+  .out-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.32rem;
+  }
+  .out-label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .deva-display {
+    font-family: "Noto Serif Devanagari", "Nirmala UI", serif;
+    font-size: 1.32rem;
+    line-height: 1.75;
+    color: var(--deva-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .roman-display {
+    font-family: "Times New Roman", Georgia, monospace;
+    font-size: 1.06rem;
+    line-height: 1.6;
+    color: var(--ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .guide-footer {
+    margin-top: 1.3rem;
+    background: #FAF7F0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.95rem 1.2rem;
+    font-size: 0.88rem;
+    color: #3E444C;
+  }
+  .guide-footer h3 {
+    margin: 0 0 0.45rem 0;
+    font-size: 0.96rem;
+    color: var(--primary);
+  }
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0.75rem;
+  }
+  .guide-item {
+    background: #FFFFFF;
+    border: 1px solid #E5DDD0;
+    border-radius: 7px;
+    padding: 0.65rem 0.85rem;
+  }
+  .guide-item b {
+    color: #2B3A4E;
+  }
+  code {
+    background: #F1ECE1;
+    padding: 0.08rem 0.35rem;
+    border-radius: 4px;
+    font-family: "Times New Roman", Consolas, monospace;
+    font-size: 0.93em;
+    white-space: nowrap;
+  }
+  .err-inline {
+    color: var(--err-ink);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<!-- Shown until the script has started; stays visible in browsers that cannot run this page. -->
+<div id="boot-warn" style="margin:12px;padding:14px 18px;border:2px solid #B42318;background:#FFF4F2;color:#7A1A10;font-size:16px;line-height:1.7;">
+  <b>如果这段红字一直不消失，说明现在的浏览器打不开本页。</b><br>
+  请关掉本页，在这个文件上点右键，选「打开方式」，改用 Microsoft Edge 或 Google Chrome。<br>
+  用 360、QQ 等浏览器时，请把地址栏里的「兼容模式」换成「极速模式」。
+</div>
+<header>
+  <div class="header-inner">
+    <div>
+      <h1>梵典津梁 · 免安装双击即用版</h1>
+      <div class="header-sub">打梵字 · 转悉昙 · 做图片 · 排 Word 讲义。全部在本机运行，不联网。</div>
+    </div>
+    <div class="badge-group">
+      <span class="status-pill ok">网页自带悉昙字体</span>
+      <button type="button" id="sys-font-badge" class="status-pill" onclick="BSTApp.switchTab('translit');BSTApp.openFontGuide()">本机悉昙字体：检测中</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="nav-tabs">
+    <button type="button" class="nav-tab active" data-tab="translit" onclick="BSTApp.switchTab('translit')">1. 打梵字 · 转悉昙 · 存图片 · 贴进 Word</button>
+    <button type="button" class="nav-tab" data-tab="lecture" onclick="BSTApp.switchTab('lecture')">2. 多段梵汉对照 Word 讲义</button>
+  </div>
+
+  <div class="card-panel">
+    <!-- Shared keypad and HK table -->
+    <div class="keypad-bar" role="toolbar" aria-label="梵文罗马字母小键盘">
+      <span class="bar-label">点按插入：</span>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ā')">ā</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ī')">ī</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ū')">ū</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṛ')">ṛ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṝ')">ṝ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ḷ')">ḷ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṅ')">ṅ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ñ')">ñ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṭ')">ṭ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ḍ')">ḍ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṇ')">ṇ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ś')">ś</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṣ')">ṣ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ṃ')">ṃ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('ḥ')">ḥ</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('m̐')">m̐</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('|')">|</button>
+      <button type="button" class="key-btn" onclick="BSTApp.insertAtCaret('||')">||</button>
+    </div>
+
+    <details class="hk-box">
+      <summary>只用普通键盘怎么打？（HK 写法对照）</summary>
+      <div class="hk-note">
+        把「输入方式」选为 <b>HK</b>，用大写字母代替长音与带点字母，其余一律小写，句首也小写。例如 <code>oM maNipadme hUM</code>。选了 HK 之后，上面的小键盘会自动改插 HK 字母。
+      </div>
+      <div class="hk-chips">
+        <span class="hk-chip"><b>A</b> → ā</span>
+        <span class="hk-chip"><b>I</b> → ī</span>
+        <span class="hk-chip"><b>U</b> → ū</span>
+        <span class="hk-chip"><b>R</b> → ṛ</span>
+        <span class="hk-chip"><b>M</b> → ṃ</span>
+        <span class="hk-chip"><b>H</b> → ḥ</span>
+        <span class="hk-chip"><b>T</b> → ṭ</span>
+        <span class="hk-chip"><b>D</b> → ḍ</span>
+        <span class="hk-chip"><b>N</b> → ṇ</span>
+        <span class="hk-chip"><b>z</b> → ś</span>
+        <span class="hk-chip"><b>S</b> → ṣ</span>
+        <span class="hk-chip"><b>G</b> → ṅ</span>
+        <span class="hk-chip"><b>J</b> → ñ</span>
+        <span class="hk-chip"><b>~</b> → m̐</span>
+      </div>
+      <div style="margin-top:0.55rem;display:flex;flex-wrap:wrap;gap:0.45rem;">
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('hk_hum')">试一个字：hUM → 吽</button>
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('hk_avira')">试一句：a vi ra hUM khaM ||</button>
+      </div>
+    </details>
+
+    <!-- Page 1 -->
+    <section id="panel-translit" class="tab-panel active">
+      <div class="preset-row">
+        <span class="bar-label">种子字：</span>
+        <button type="button" class="preset-pill seed" onclick="BSTApp.loadPreset('seed_hum')">吽 (hūṃ)</button>
+        <button type="button" class="preset-pill seed" onclick="BSTApp.loadPreset('seed_a')">阿 (a)</button>
+        <button type="button" class="preset-pill seed" onclick="BSTApp.loadPreset('seed_vam')">鑁 (vaṃ)</button>
+        <button type="button" class="preset-pill seed" onclick="BSTApp.loadPreset('seed_hrih')">纥哩 (hrīḥ)</button>
+        <button type="button" class="preset-pill seed" onclick="BSTApp.loadPreset('seed_om')">唵 (oṃ)</button>
+        <span class="bar-label" style="margin-left:0.4rem;">真言：</span>
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('avira')">毘卢遮那五字真言</button>
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('light')">光明真言</button>
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('mani')">六字大明</button>
+        <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('hrdaya')">心经真言</button>
+      </div>
+
+      <textarea id="tr-input" aria-label="梵文输入框" autocomplete="off" spellcheck="false" placeholder="在这里输入或粘贴梵文，下方随打随转"></textarea>
+
+      <div class="controls-bar">
+        <label>输入方式：
+          <select id="tr-source" autocomplete="off">
+            <option value="iast" selected>IAST（带横线圆点的罗马字）</option>
+            <option value="hk">HK（普通键盘写法）</option>
+            <option value="devanagari">天城体</option>
+            <option value="siddham">悉昙体（Unicode）</option>
+            <option value="slp1">SLP1（科隆词典写法）</option>
+          </select>
+        </label>
+        <label title="单写种子字时通常不加；整句真言或经题是否加，依所据底本。">
+          <input type="checkbox" id="tr-sign" autocomplete="off"> 悉昙句首加吉祥符 (<span class="sign-glyph">𑗁</span>)
+        </label>
+        <button type="button" class="btn" onclick="BSTApp.clearInput()">清空重写</button>
+      </div>
+
+      <div id="tr-notice" class="notice-banner" role="status" aria-live="polite"></div>
+
+      <div class="caption-row">
+        <label for="card-zh-note">题签（可不填）：</label>
+        <input type="text" id="card-zh-note" autocomplete="off" maxlength="120" placeholder="写在图片下方，也作 Word 的标题与文件名。例如：光明真言">
+      </div>
+
+      <div class="siddham-hero">
+        <div class="hero-header">
+          <div class="hero-title">悉昙梵字</div>
+          <button type="button" class="btn btn-sm" data-needs-text onclick="BSTApp.sendCurrentToLectureTab()">追加到第 2 页讲义 →</button>
+        </div>
+        <div id="out-siddham" class="siddham-display"></div>
+        <div class="siddham-actions">
+          <button type="button" class="btn btn-primary" data-needs-text onclick="BSTApp.copySiddhamForWord(this)">1. 复制到 Word（带悉昙字体）</button>
+          <button type="button" class="btn" data-needs-text onclick="BSTApp.copyPlainText(this, 'out-siddham')">2. 复制纯文字</button>
+          <button type="button" class="btn btn-gold" data-needs-text onclick="BSTApp.openImageCardDrawer()">3. 做成图片（发微信、公众号）</button>
+          <button type="button" class="btn btn-sage" data-needs-text onclick="BSTApp.exportQuickSingleDocx(this)">4. 导出 Word（自带字体）</button>
+        </div>
+        <label class="paste-size">贴进 Word 的字号：
+          <select id="paste-size" autocomplete="off">
+            <option value="0">随文档默认</option>
+            <option value="12">小四（12）</option>
+            <option value="14">四号（14）</option>
+            <option value="16" selected>三号（16）</option>
+            <option value="22">二号（22）</option>
+            <option value="26">一号（26）</option>
+            <option value="36">小初（36）</option>
+          </select>
+        </label>
+        <div id="act-notice" class="notice-banner" role="status" aria-live="polite"></div>
+
+        <details id="card-drawer" class="image-drawer">
+          <summary>图片制作台（宣纸底、白底、透明底）</summary>
+          <div class="drawer-controls">
+            <label>底色：
+              <select id="card-theme" autocomplete="off">
+                <option value="xuan" selected>宣纸底（双细栏）</option>
+                <option value="white">白底（论文、打印）</option>
+                <option value="transparent">透明底 · 深栗字（PPT、叠图）</option>
+                <option value="transparent_gold">透明底 · 泥金字（深色封面、视频字幕）</option>
+              </select>
+            </label>
+            <label>版式：
+              <select id="card-layout" autocomplete="off">
+                <option value="auto" selected>自动（短字居中，长句横排）</option>
+                <option value="card">大字居中</option>
+                <option value="horizontal">整句横排</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="card-inc-deva" autocomplete="off"> 附天城体</label>
+            <label><input type="checkbox" id="card-inc-iast" autocomplete="off" checked> 附 IAST</label>
+          </div>
+          <div class="drawer-controls">
+            <button type="button" class="btn btn-gold" data-needs-text onclick="BSTApp.downloadSiddhamPng(this)">下载高清 PNG 图片</button>
+            <button type="button" class="btn" data-needs-text onclick="BSTApp.copySiddhamPng(this)">复制图片</button>
+          </div>
+          <div id="card-notice" class="notice-banner" role="status" aria-live="polite"></div>
+          <div id="card-preview-wrap" class="preview-stage"></div>
+        </details>
+      </div>
+
+      <div class="script-grid">
+        <div class="out-card">
+          <div class="out-head">
+            <span class="out-label">天城体 (Devanāgarī)</span>
+            <button type="button" class="btn btn-sm" data-needs-text onclick="BSTApp.copyPlainText(this, 'out-deva')">复制</button>
+          </div>
+          <div id="out-deva" class="deva-display"></div>
+        </div>
+        <div class="out-card">
+          <div class="out-head">
+            <span class="out-label">IAST（国际梵文转写）</span>
+            <button type="button" class="btn btn-sm" data-needs-text onclick="BSTApp.copyPlainText(this, 'out-iast')">复制</button>
+          </div>
+          <div id="out-iast" class="roman-display"></div>
+        </div>
+        <div class="out-card">
+          <div class="out-head">
+            <span class="out-label">HK（普通键盘写法）</span>
+            <button type="button" class="btn btn-sm" data-needs-text onclick="BSTApp.copyPlainText(this, 'out-hk')">复制</button>
+          </div>
+          <div id="out-hk" class="roman-display"></div>
+        </div>
+        <div class="out-card">
+          <div class="out-head">
+            <span class="out-label">SLP1（科隆词典写法）</span>
+            <button type="button" class="btn btn-sm" data-needs-text onclick="BSTApp.copyPlainText(this, 'out-slp1')">复制</button>
+          </div>
+          <div id="out-slp1" class="roman-display"></div>
+        </div>
+      </div>
+
+      <details id="font-guide" class="fold-box">
+        <summary>给电脑装悉昙字体（只需一次；要在 Word、WPS 里自由粘贴悉昙字才需要）</summary>
+        <p style="margin:0.5rem 0;">看网页、做图片、导出 Word 都不用装字体。只有把悉昙字贴进自己另开的文档时，那台电脑才要有这个字体。</p>
+        <button type="button" class="btn btn-primary" onclick="BSTApp.downloadFont(this)">下载字体文件 NotoSansSiddham-Regular.ttf</button>
+        <ol>
+          <li><b>Windows：</b>在「下载」文件夹里找到这个文件，点右键，选「为所有用户安装」。Windows 11 上若没看到这一项，先点「显示更多选项」。没有管理员权限时，双击文件，点上方的「安装」。</li>
+          <li><b>苹果电脑：</b>双击文件，在「字体册」里点「安装」。</li>
+          <li>装好后把 Word、WPS 和浏览器都关掉再打开，本页右上角会显示「已检测到」。</li>
+          <li>回到本页点「1. 复制到 Word」，到文档里粘贴。若字仍错叠，选中那几个字，把字体改为 <code>Noto Sans Siddham</code>。</li>
+        </ol>
+      </details>
+    </section>
+
+    <!-- Page 2 -->
+    <section id="panel-lecture" class="tab-panel">
+      <div style="font-size:0.9rem;color:var(--ink-muted);margin-bottom:0.55rem;">
+        空一行就是另起一段。<code>#</code> 开头是小标题，<code>&gt;</code> 开头是校记。带变音符或 <code>||</code> 的梵文行会自动排成悉昙、天城、转写三行。
+        认不出的行可以在行首标明：<code>[IAST] vajra</code>、<code>[HK] oM</code>、<code>[ZH] 汉文</code>、<code>[NOTE] 校记</code>。
+      </div>
+      <textarea id="doc-input" style="min-height:220px;" aria-label="讲义输入框" autocomplete="off" spellcheck="false"># 般若波罗蜜多心经真言
+
+namo bhagavatyai āryaprajñāpāramitāyai ||
+tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||
+揭帝 揭帝 般罗揭帝 般罗僧揭帝 菩提 僧莎诃
+> 汉字音写据玄奘译《般若波罗蜜多心经》（T08n0251，848c21至22）。末句大正藏作「僧莎诃」，房山石经作「莎婆诃」，宋元明三本作「萨婆诃」。首行归敬句为转写演示另列，奘译无此句。
+
+# 毘卢遮那五字真言
+
+a vi ra hūṃ khaṃ ||
+阿 尾 啰 吽 欠
+> 汉字音写见不空译《毘卢遮那五字真言修习仪轨》（T18n0861，188c17），该处句首另有「那谟 三曼多没驮喃」。</textarea>
+      <div id="doc-save" class="notice-banner" role="status" aria-live="polite"></div>
+      <div id="doc-check" class="notice-banner" role="status" aria-live="polite"></div>
+
+      <div class="controls-bar">
+        <label>讲义标题：
+          <input type="text" id="doc-title" value="梵汉真言对勘讲义" autocomplete="off" style="width:210px;">
+        </label>
+        <label>罗马梵文的输入方式：
+          <select id="doc-roman-mode" autocomplete="off">
+            <option value="iast" selected>IAST（带横线圆点）</option>
+            <option value="hk">HK（普通键盘写法）</option>
+          </select>
+        </label>
+        <button type="button" class="btn" title="清除现在的草稿、标题与设置，恢复成刚打开时的样子" onclick="BSTApp.loadLectureExample()">换回示例</button>
+        <button type="button" class="btn" onclick="BSTApp.clearLecture()">清空</button>
+      </div>
+      <div class="controls-bar">
+        <label><input type="checkbox" id="doc-auto-sidd" autocomplete="off" checked> 配悉昙体</label>
+        <label><input type="checkbox" id="doc-auto-deva" autocomplete="off" checked> 配天城体</label>
+        <label><input type="checkbox" id="doc-sign" autocomplete="off"> 首段悉昙加吉祥符 (<span class="sign-glyph">𑗁</span>)</label>
+        <label title="悉昙字体装进文档里，文件约 75 KB，对方不装字体也能用 Word 查看和改稿。">
+          <input type="checkbox" id="doc-embed-font" autocomplete="off" checked> <b>把悉昙字体装进文档（建议勾选）</b>
+        </label>
+        <button type="button" class="btn btn-sage" onclick="BSTApp.exportLectureDocx(this)">导出 Word 讲义 (.docx)</button>
+      </div>
+      <div id="doc-notice" class="notice-banner" role="status" aria-live="polite"></div>
+      <div style="margin-top:0.8rem;font-size:0.85rem;font-weight:700;color:var(--ink-muted);">写入 Word 的各行（预览）</div>
+      <div id="doc-preview" class="doc-preview"></div>
+    </section>
+  </div>
+
+  <footer class="guide-footer">
+    <h3>该用哪一个？</h3>
+    <div class="guide-grid">
+      <div class="guide-item">
+        <b>发微信、公众号，做视频：</b><br>
+        用<b>「3. 做成图片」</b>。手机一般没有悉昙字体，直接发文字对方会看到方框。
+      </div>
+      <div class="guide-item">
+        <b>讲义发给同修看、打印、改稿：</b><br>
+        用<b>「4. 导出 Word」</b>或第 2 页的讲义。悉昙字体已装在文档里，用 Microsoft Word 打开即可。定稿也可在 Word 里另存为 PDF 再发。
+      </div>
+      <div class="guide-item">
+        <b>贴进自己正在写的文档：</b><br>
+        先<b>给电脑装一次悉昙字体</b>（第 1 页下方有说明），再用<b>「1. 复制到 Word」</b>。
+      </div>
+    </div>
+    <details class="fold-box">
+      <summary>关于与许可</summary>
+      <p>梵典津梁免安装版 __BST_VERSION__。转写与排版规则承自 Python 版 v0.1.3。开源主页：<a href="https://github.com/albert999919/buddhist-sanskrit-toolkit" target="_blank" rel="noopener">github.com/albert999919/buddhist-sanskrit-toolkit</a>（点开才联网）。</p>
+      <p><b>程序：MIT License</b></p>
+      <pre>__MIT_LICENSE_TEXT__</pre>
+      <p><b>内嵌字体 Noto Sans Siddham Regular 2.005：SIL Open Font License 1.1</b></p>
+      <pre>__OFL_LICENSE_TEXT__</pre>
+    </details>
+  </footer>
+</main>
+
+<script>
+/*__EMBEDDED_MODULES_JS__*/
+</script>
+</body>
+</html>

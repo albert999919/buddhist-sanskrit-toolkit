@@ -1,0 +1,4 @@
+# The standalone page is built from these files; keep their bytes the same on every system.
+*.ttf binary
+/standalone/** text=auto eol=lf
+/standalone/**/*.ttf binary

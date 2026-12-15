@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import subprocess
 import unittest
@@ -5,6 +6,11 @@ import unittest
 from buddhist_sanskrit_toolkit.terminology import audit_terminology, load_terminology
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# The only binary file in the repository. It is checked by its SHA-256 instead of being read as text; any other
+# file that is not UTF-8 text still fails the scan below.
+_SIDDHAM_FONT = REPO_ROOT / "standalone" / "assets" / "NotoSansSiddham-Regular.ttf"
+_SIDDHAM_FONT_SHA256 = "a384592b36df5a2f283610c93703bcfb72e6fd86bd2e0a699da1eff91b247e88"
 
 # Disallowed words encoded via codepoint tuples so zero banned surface strings exist anywhere in the repo
 _DISALLOWED_SEQS: tuple[tuple[int, ...], ...] = (
@@ -64,8 +70,8 @@ def _collect_tracked_text_files() -> list[Path]:
             pass
 
     excluded_dirs = {".git", ".venv", "venv", ".tox", ".nox", ".pytest_cache", "__pycache__", "out", "build", "dist"}
-    text_exts = {".py", ".json", ".md", ".txt", ".toml", ".cff", ".yml", ".bat", ".in"}
-    exact_names = {"LICENSE", ".gitignore"}
+    text_exts = {".py", ".json", ".md", ".txt", ".toml", ".cff", ".yml", ".bat", ".in", ".js", ".mjs", ".html"}
+    exact_names = {"LICENSE", ".gitignore", ".gitattributes", _SIDDHAM_FONT.name}
     return [
         p
         for p in REPO_ROOT.rglob("*")
@@ -93,6 +99,8 @@ class TestTangTerminology(unittest.TestCase):
         self.assertIn(".gitignore", tracked_names)
 
         for fpath in all_files:
+            if fpath == _SIDDHAM_FONT:
+                continue  # see test_bundled_font_is_the_licensed_original
             txt = fpath.read_text(encoding="utf-8")
             rel = str(fpath.relative_to(REPO_ROOT))
             with self.subTest(file=rel):
@@ -104,6 +112,16 @@ class TestTangTerminology(unittest.TestCase):
                     )
                 for bword in banned_words:
                     self.assertNotIn(bword, txt, f"Disallowed term U+{ord(bword[0]):04X}... found in {rel}")
+
+    def test_bundled_font_is_the_licensed_original(self) -> None:
+        if not _SIDDHAM_FONT.parent.is_dir():
+            self.skipTest("source distribution without the standalone page")
+        font = _SIDDHAM_FONT.read_bytes()
+        self.assertEqual(hashlib.sha256(font).hexdigest(), _SIDDHAM_FONT_SHA256)
+        ofl = (_SIDDHAM_FONT.parent / "OFL.txt").read_text(encoding="utf-8")
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", ofl)
+        # The copyright line of the licence is the one stored in the font itself
+        self.assertIn(ofl.splitlines()[0].encode("utf-16-be"), font)
 
     def test_no_cross_word_or_alignment_false_positives(self) -> None:
         legitimate = (
