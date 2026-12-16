@@ -106,14 +106,14 @@ await guard("slips", async () => {
     await b.choose("#tr-source", scheme);
     await b.retype("#tr-input", t);
     const said = await b.txt("#tr-notice");
-    ok(`混有 HK 与 SLP1（${JSON.stringify(t)}），${scheme} 档：有提示，没有整篇改选的按钮`, /混有两种写法|请核对原文用的是哪一种写法/.test(said) && !/改按/.test(await b.ev(labels)), said);
+    ok(`混有 HK 与 SLP1（${JSON.stringify(t)}），${scheme} 档：有提示，没有整篇改选的按钮`, /混有两种写法|请核对原文用的是哪一种写法/.test(said) && !/改按|输入方式改为/.test(await b.ev(labels)), said);
   }
   await b.choose("#tr-source", "slp1");
   await b.retype("#tr-input", "ziva maRi");
   ok("手选 SLP1 仍照 SLP1 读，不擅自把 z 读成 ś", (await b.txt("#out-iast")) === "ṣiva maṇi", await b.txt("#out-iast"));
   await b.choose("#tr-source", "siddham");
   await b.retype("#tr-input", "phaT ||\nPaw ||");
-  ok("悉昙档贴入混写的罗马字，说明没有转写，分别改写", /没有转写/.test(await b.txt("#tr-notice")) && !/改按/.test(await b.ev(labels)), await b.txt("#tr-notice"));
+  ok("悉昙档贴入混写的罗马字，说明没有转写，分别改写", /没有转写/.test(await b.txt("#tr-notice")) && !/改按|输入方式改为/.test(await b.ev(labels)), await b.txt("#tr-notice"));
   await b.choose("#tr-source", "iast");
   // A rare word may be misjudged: guDa is guḍa, not gudha. Choosing the scheme by hand still works, and so does line by line.
   const sugar = "guDa ||\noM maNipadme hUM\nnamo buddhAya phaT";
@@ -133,7 +133,7 @@ await guard("slips", async () => {
   await b.choose("#tr-source", "iast");
   await b.retype("#tr-input", "oM maNipadme hUM\noM maRipadme hUM\nkSa phaT");
   const apart = await b.ev(labels);
-  ok("分处两行：没有整篇改选的按钮，只有分别改写", /把像 HK 的行.*maṇipadme.*把像 SLP1 的行.*maṇipadme/.test(apart) && !/改按/.test(apart), apart);
+  ok("分处两行：没有整篇改选的按钮，只有分别改写", /把像 HK 的行.*maṇipadme.*把像 SLP1 的行.*maṇipadme/.test(apart) && !/改按|输入方式改为/.test(apart), apart);
   await b.click("#tr-notice button:nth-of-type(2)");
   ok("先改写像 SLP1 的行，其余各行不动", (await b.val("#tr-input")) === "oM maNipadme hUM\noṃ maṇipadme hūṃ\nkSa phaT", await b.val("#tr-input"));
   await b.click("#tr-notice button");
