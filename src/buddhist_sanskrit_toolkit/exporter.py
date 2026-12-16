@@ -10,7 +10,7 @@ Enforces consistent four-slot philological font bindings in generated Word docum
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 import html
 from pathlib import Path
@@ -21,7 +21,7 @@ import zipfile
 
 from .linter import _classify_line_as_sanskrit
 from .scheme_check import SchemeConflict, _blank_protected_spans, _misread_words, conflicts_in_lines, leftover_conflict
-from .translit import convert_script
+from .translit import convert_script, normalize_roman_width
 
 FONT_LATIN = "Times New Roman"
 FONT_CJK = "SimSun"
@@ -123,11 +123,33 @@ _EXPLICIT_PREFIX_MAP = {
 _EXPLICIT_PREFIX_RE = re.compile(r"^\[(iast|hk|deva|sidd|zh|note)\]\s*(.*)$", re.IGNORECASE)
 
 
+_LATIN_LETTER_RE = re.compile("[A-Za-zÀ-ɏḀ-ỿ]")
+
+
+def _roman(line: str) -> str:
+    """A line with Latin letters as it is read: full-width letters, bars and daṇḍas in their ordinary form. Other lines stay.
+
+    The check and the conversion both work on this, so that they never see different letters.
+    """
+    plain = normalize_roman_width(line)
+    return plain if _LATIN_LETTER_RE.search(plain) else line
+
+
+def _tagged(line: str) -> tuple[str, str] | None:
+    """The tag of a line in lower case and the text after it, or None. Romanized text is given as ``_roman`` reads it."""
+    m = _EXPLICIT_PREFIX_RE.match(_roman(line))
+    if m is None:
+        return None
+    tag = m.group(1).lower()
+    return tag, (m.group(2) if tag in ("iast", "hk") else line[m.start(2) :]).strip()
+
+
 def _untagged_track(line: str) -> str:
     """The track of a line without a tag: ``iast`` lines are converted, ``prose`` is Latin text that is left as it is.
 
     ``find_collation_conflicts`` asks here too, so that no line is converted without having been checked.
     """
+    line = _roman(line)
     classes = {_classify_char(c) for c in line}
     if "siddham" in classes:
         return "siddham"
@@ -168,7 +190,7 @@ def parse_collation_text(
         # Pre-check if non-apparatus body lines already supply explicit Siddham or Devanagari tracks
         body_probe_lines = [
             ln
-            for ln in raw_lines
+            for ln in map(_roman, raw_lines)
             if not ln.startswith(("#", ">")) and not ln.lower().startswith("[note]")
         ]
         has_explicit_sidd = any(
@@ -190,11 +212,11 @@ def parse_collation_text(
                 blk.lines.append(TrackLine("note", line.lstrip(">").strip()))
                 continue
 
-            m_pref = _EXPLICIT_PREFIX_RE.match(line)
-            if m_pref is not None:
-                track = _EXPLICIT_PREFIX_MAP[m_pref.group(1).lower()]
-                content = m_pref.group(2).strip()
-                if m_pref.group(1).lower() == "hk":
+            tagged = _tagged(line)
+            if tagged is not None:
+                tag, content = tagged
+                track = _EXPLICIT_PREFIX_MAP[tag]
+                if tag == "hk":
                     content = convert_script(content, "hk", "iast")
                 if track == "iast":
                     emit_sidd = auto_siddham and not has_explicit_sidd
@@ -216,7 +238,7 @@ def parse_collation_text(
                 emit_sidd = auto_siddham and not has_explicit_sidd
                 _append_iast_with_auto_tracks(
                     blk,
-                    line,
+                    _roman(line),
                     auto_devanagari=(auto_devanagari and not has_explicit_deva),
                     auto_siddham=emit_sidd,
                     use_sign=(prepend_siddham_sign and not siddham_sign_used),
@@ -238,7 +260,8 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
     Covers ``[HK]`` lines with IAST letters or SLP1 spelling, and lines read as IAST (or kept as plain prose) that
     look like Harvard-Kyoto or SLP1. A prose line is listed if at least two different words, or half of all words,
     look so. Lines that will be converted are also listed if some of their letters cannot be, such as the ``w`` of
-    ``wax`` in IAST, which would stand among the Siddham letters. Headings, notes and other tracks are left out.
+    ``wax`` in IAST, which would stand among the Siddham letters; if the line is listed for its spelling already, they
+    are named in ``left``. Headings, notes and other tracks are left out.
     """
     converted: list[tuple[int, str, str]] = []
     prose: list[tuple[int, str, str]] = []
@@ -246,13 +269,14 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
         raw = raw.strip()
         if not raw or raw.startswith(("#", ">")):
             continue
-        line = _blank_protected_spans(raw)  # line by line, as they are converted: two backticks in different lines are no pair
-        m_pref = _EXPLICIT_PREFIX_RE.match(raw)
-        if m_pref is not None:
-            tag = m_pref.group(1).lower()
+        # line by line, as they are converted: two backticks in different lines are no pair
+        tagged = _tagged(raw)
+        if tagged is not None:
+            tag, content = tagged
             if tag in ("iast", "hk"):
-                converted.append((number, line[m_pref.start(2) :].strip(), tag))
+                converted.append((number, _blank_protected_spans(content).strip(), tag))
             continue
+        line = _blank_protected_spans(_roman(raw))
         track = _untagged_track(raw)
         if track == "iast":
             converted.append((number, line.strip(), "iast"))
@@ -263,7 +287,10 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
                 prose.append((number, line.strip(), "iast"))
     found = {c.line: c for c in [*conflicts_in_lines(converted, sanskrit=True), *conflicts_in_lines(prose)]}
     for number, line, scheme in converted:
-        if number not in found and (conflict := leftover_conflict(number, line, scheme)):
+        conflict = leftover_conflict(number, line, scheme)
+        if conflict and number in found:
+            found[number] = replace(found[number], left=conflict.unread[0][1])
+        elif conflict:
             found[number] = conflict
     return [found[number] for number in sorted(found)]
 

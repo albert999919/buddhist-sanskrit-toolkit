@@ -5,6 +5,7 @@ from buddhist_sanskrit_toolkit.translit import (
     SIDDHAM_SIGN_INVOCATION,
     SUPPORTED_SCRIPTS,
     convert_script,
+    normalize_roman_width,
 )
 
 
@@ -21,6 +22,7 @@ class TestTransliteration(unittest.TestCase):
             for target in SUPPORTED_SCRIPTS:
                 with self.subTest(sentence=sentence, target=target):
                     converted = convert_script(sentence, "iast", target)
+                    self.assertEqual(converted == sentence, target == "iast")
                     back = convert_script(converted, target, "iast")
                     self.assertEqual(back, sentence)
 
@@ -54,6 +56,7 @@ class TestTransliteration(unittest.TestCase):
     def test_protected_citations_and_code_spans(self) -> None:
         mixed = "namo buddhāya `bst --version` T08n0251 T18p0004a26"
         deva = convert_script(mixed, "iast", "devanagari")
+        self.assertTrue(deva.startswith("नमो बुद्धाय "), deva)
         self.assertIn("`bst --version`", deva)
         self.assertIn("T08n0251", deva)
         self.assertIn("T18p0004a26", deva)
@@ -77,6 +80,15 @@ class TestTransliteration(unittest.TestCase):
             self.assertNotEqual(convert_script(text, "iast", "devanagari"), text)
         self.assertEqual(convert_script("见 `oṃ` oṃ", "iast", "devanagari"), "见 `oṃ` ओं")
         self.assertNotEqual(convert_script("见T08n0251", "iast", "devanagari", preserve_protected=False), "见T08n0251")
+
+    def test_full_width_letters_and_dandas(self) -> None:
+        for text, want in (
+            ("vajｒa ॥", "vajra ||"), ("ｖａｊｒａ｜ＡＺａｚ", "vajra|AZaz"), ("a । a \U000115c2 a \U000115c3", "a | a | a ||"),
+            ("`ｒ ॥` https://a.b/ｒ ｒ", "`ｒ ॥` https://a.b/ｒ r"), ("１（！）。［ˉ", "１（！）。［ˉ"), ("", ""),
+        ):
+            self.assertEqual(normalize_roman_width(text), want)
+            self.assertEqual(normalize_roman_width(want), want)
+        self.assertEqual(convert_script("ｒ", "iast", "devanagari"), "ｒ")  # the converter itself passes unknown letters through
 
     def test_slp1_decimal_numbers_preserved(self) -> None:
         iast = convert_script("1.2 dharmaH ..", "slp1", "iast")

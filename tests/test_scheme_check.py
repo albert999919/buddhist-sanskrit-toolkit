@@ -64,10 +64,11 @@ class TestSchemeCheck(unittest.TestCase):
                 text = convert_script(line, "iast", scheme)
                 with self.subTest(text=text):
                     self.assertEqual(find_scheme_conflicts(text, scheme), [])
-                    for c in find_scheme_conflicts(text, "iast"):
-                        want = convert_script(text, scheme, "iast").strip()
-                        shown = [t.replace("..", "||").replace(".", "|") for _, t in c.readings]
-                        self.assertIn(want.replace(".", "|"), shown)
+                    found = find_scheme_conflicts(text, "iast")
+                    self.assertEqual(len(found), 1)
+                    want = convert_script(text, scheme, "iast").strip()
+                    shown = [t.replace("..", "||").replace(".", "|") for _, t in found[0].readings]
+                    self.assertIn(want.replace(".", "|"), shown)
 
     def test_capitals_inside_a_word(self) -> None:
         for text in ("kSa", "jJa", "maNi", "oṃ maNipadme hūṃ", "maGgala", "paJca", "kaNTha", "kRta", "varNa", "kfzRa", "prajYA", "gOrI", "kfta",
@@ -95,7 +96,7 @@ class TestSchemeCheck(unittest.TestCase):
                     (found,) = find_scheme_conflicts(text, selected)
                     self.assertEqual([(s, w) for s, w, _ in found.mixed], list(zip(("hk", "slp1"), words)))
                     self.assertEqual(sorted(s for s, _ in found.readings), ["hk", "slp1"])
-                    for lang, hint in zip(describe_conflicts([found]).splitlines(), ("请分成两行", "please separate them")):
+                    for lang, hint in zip(describe_conflicts([found]).splitlines(), ("请分成两行", "please separate them"), strict=True):
                         self.assertTrue(hint in lang and words[0] in lang and words[1] in lang, lang)
         # One scheme only, or words that do not tell: no mixture
         for text in (hk, slp1, "oM hUM", "mama Sata", "Sarva Siva Svara", "oM vajrapuSpe hUM"):
@@ -137,17 +138,30 @@ class TestSchemeCheck(unittest.TestCase):
                    "Danube", "Cedar", "Kalu Rinpoche", "Tarzan", "Phalanx", "Earthwork", "Frozen", "frozen", "Modernize", "modernized",
                    "Standardizing", "Pawn", "pawnbroker", "Dozen", "Jaw", "Zazen", "Cinderella", "WordPress", "Zurich", "Kazakhstan", "zucchini", "anesthetized", "MSc", "Valdez")
         for text in english:
-            for selected in ("iast", "hk"):
-                self.assertEqual(find_scheme_conflicts(text, selected), [], (text, selected))
+            self.assertEqual(find_scheme_conflicts(text, "iast"), [], text)
             self.assertEqual(find_collation_conflicts(text), [], text)
+            # HK gives the first letter of these a value, so there they come out wrong as names too: ṅordon
+            changed = text in ("Gordon", "Danube", "Tarzan", "Jaw")
+            self.assertEqual([c.suggested for c in find_scheme_conflicts(text, "hk")], ["slp1"] if changed else [], text)
         # In a line set as Sanskrit, or beside other SLP1 words, such a word is asked about after all
         for text in ("Pala ||", "Pala maRi", "Pala Kalu |"):
             (found,) = find_scheme_conflicts(text, "iast")
             self.assertEqual((found.suggested, "Pala" in found.tokens), ("slp1", True), text)
         for text in ("[IAST] Pala", "[HK] Pala", "(Pala) ||", "Pala ||"):
             self.assertEqual([c.line for c in find_collation_conflicts(text)], [1], text)
-        # A name beside an HK word is no mixture, and beside IAST letters it is IAST
-        self.assertEqual(scheme_evidence("Pala maNi ||"), {"hk": ("maNi",), "slp1": ()})
+        # Beside an HK word it is a mixture in a line of Sanskrit, elsewhere it may be a name; beside IAST letters it is IAST
+        self.assertEqual(scheme_evidence("Pala maNi ||"), {"hk": ("maNi",), "slp1": ("Pala",)})
+        self.assertEqual(scheme_evidence("Pala maNi"), {"hk": ("maNi",), "slp1": ()})
+        for text, selected in (("Darma ziva ||", "iast"), ("Darma ziva ||", "hk"), ("Darma ziva", "hk")):
+            (found,) = find_scheme_conflicts(text, selected)
+            self.assertEqual([(s, w) for s, w, _ in found.mixed], [("hk", "ziva"), ("slp1", "Darma")], (text, selected))
+        (found,) = find_collation_conflicts("[HK] Darma ziva")
+        self.assertEqual(len(found.mixed), 2)
+        for bar in ("|", "||", "\uff5c", "\uff5c\uff5c", "\u0964", "\u0965", "\U000115c2", "\U000115c3"):
+            for text in (f"Darma {bar}", f"1. Darma {bar}", f"[IAST] Darma {bar}", f"[HK] Darma {bar}"):
+                self.assertEqual([c.suggested for c in find_collation_conflicts(text)], ["slp1"], text)
+            for selected in ("iast", "hk"):
+                self.assertEqual([c.suggested for c in find_scheme_conflicts(f"Darma {bar}", selected)], ["slp1"], (bar, selected))
         self.assertEqual(find_scheme_conflicts("Pala āgama ||", "iast"), [])
         self.assertEqual((scheme_evidence("Pala")["slp1"], scheme_evidence("Pala", sanskrit=True)["slp1"]), ((), ("Pala",)))
 
@@ -165,6 +179,26 @@ class TestSchemeCheck(unittest.TestCase):
         self.assertEqual(convert_script("kxpta", "slp1", "iast"), "kḷpta")
         for text, selected in (("oṃ maṇipadme hūṃ ||", "iast"), ("oM maNipadme hUM ||", "hk"), ("kfta Pala", "slp1"), ("汉文 T08n0251", "iast")):
             self.assertIsNone(leftover_conflict(1, text, selected), text)
+        # Letters of other alphabets that look Latin, and only those that really stay: the V of Vajra is v
+        for text, left in (("v\u0430jra ||", "\u0430"), ("va\uff52a", "\uff52"), ("gaxa \U0001d41a", "x \U0001d41a")):
+            self.assertEqual(leftover_conflict(1, text, "iast").unread, (("iast", left),), text)
+            self.assertIsNotNone(leftover_conflict(1, text, "hk"), text)
+        self.assertIsNone(leftover_conflict(1, "Vajra vajra \u91d1\u521a", "hk"))
+
+    def test_letters_left_beside_another_question(self) -> None:
+        for text, left, mixed in (
+            ("[IAST] kSa gaxa ||", "x", False), ("[HK] oṃ ziva Paw ||", "w", True), ("[HK] oṃ Paw ||", "w", False), ("[HK] ziva Paw ||", "w", True),
+            ("[IAST] kSa ||", "", False), ("[HK] oṃ ziva ||", "", False),
+        ):
+            (found,) = find_collation_conflicts(text)
+            self.assertEqual((found.left, bool(found.mixed)), (left, mixed), text)
+            zh, en = describe_conflicts([found]).splitlines()
+            self.assertEqual((f"没有字母 {left}，不改就会原样留下" in zh, f"has no {left}, which will be left as it is" in en), (bool(left),) * 2, text)
+            self.assertEqual(("请分成两行" in zh, "please separate them" in en), (mixed, mixed), text)
+        # The same line still says that it has IAST letters, although it is read as HK
+        (found,) = find_collation_conflicts("[HK] oṃ ziva Paw ||")
+        self.assertEqual((found.suggested, found.tokens), ("iast", ("oṃ",)))
+        self.assertIn("另有 IAST 字母（oṃ）", describe_conflicts([found]))
 
     def test_letters_that_a_scheme_does_not_have(self) -> None:
         (found,) = find_scheme_conflicts("kfta", "iast")
@@ -190,6 +224,7 @@ class TestSchemeCheck(unittest.TestCase):
         (found,) = find_scheme_conflicts("hūṃ" * 1200, "hk")
         self.assertLessEqual(max(map(len, found.tokens)), 48)
         self.assertLessEqual(len(found.text), 160)
+        self.assertIn("hūṃ", describe_conflicts([found]))
         self.assertLess(len(describe_conflicts([found])), 400)
         self.assertLess(len(describe_conflicts(find_scheme_conflicts("maRi" * 1200, "iast"))), 800)
 

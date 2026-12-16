@@ -18,11 +18,12 @@ from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
 from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts, first_evidence, has_iast_letters
 from .terminology import audit_terminology, load_terminology
-from .translit import SUPPORTED_SCRIPTS, convert_script
+from .translit import SUPPORTED_SCRIPTS, convert_script, normalize_roman_width
 
 MAX_BODY_BYTES = 1_048_576  # 1 MiB request payload ceiling
 MAX_RESULT_ITEMS = 500
 MAX_SHOWN_CONFLICTS = 8
+ROMAN_SCHEMES = ("iast", "hk", "slp1")
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 
@@ -605,9 +606,10 @@ function conflictList(conflicts, total) {
   const mixed = c => c.mixed.length ? '<br><b>这一行混有两种写法：</b>'
     + c.mixed.map(([scheme, word, read]) => `${mono(word)} 像 ${SCHEME_NAMES[scheme]}，读 ${mono(read)}`).join('；') + '。请分成两行。' : '';
   const leftover = c => c.readings.length ? '' : `<br>${SCHEME_NAMES[c.unread[0][0]]} 没有字母 ${esc(c.unread[0][1])}，会原样留在梵字里。`;
+  const stays = c => c.left ? `<br>照现在这样排，${SCHEME_NAMES[c.selected]} 没有的字母 ${esc(c.left)} 会原样留在梵字里。` : '';
   return '<ul>' + conflicts.map(c =>
     `<li>第 ${c.line} 行：${mono(c.text)}（${c.tokens.map(esc).join('、')}）` + leftover(c)
-    + c.readings.filter(r => r[0] !== 'iast').map(r => reading(c, r)).join('') + mixed(c) + '</li>'
+    + c.readings.filter(r => r[0] !== 'iast').map(r => reading(c, r)).join('') + mixed(c) + stays(c) + '</li>'
   ).join('') + more + '</ul>';
 }
 // An answer of the server belongs to the text and settings it was asked about. Every request therefore keeps a
@@ -851,7 +853,7 @@ async function downloadExport(fmt, keep = null) {
       if (!mayShow(task, at, tmChanged(fmt))) return;
       if (chk.conflict_total) {
         put(at, `<div class="box ask-box" id="tm-ask-${fmt}">
-          <b>导出${name}之前，请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
+          <b>导出${name}之前，请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>，英文或人名的行用 <code>[ZH]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
           ${conflictList(chk.conflicts, chk.conflict_total)}
           <button type="button" class="action accent-btn" id="tm-anyway-${fmt}">不改，照现在的文稿导出${name}</button></div>`);
         document.getElementById('tm-anyway-' + fmt).onclick = () => {
@@ -934,7 +936,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         return {"conflicts": [asdict(c) for c in shown], "conflict_total": len(conflicts)}
 
     @staticmethod
-    def _schemes_to_offer(text: str, conflicts: list[SchemeConflict]) -> list[dict[str, object]]:
+    def _schemes_to_offer(text: str, conflicts: list[SchemeConflict], selected: str = "iast") -> list[dict[str, object]]:
         """Schemes the reported lines may be written in, most often the likelier one first.
 
         ``fits_all`` is false where changing the scheme for the whole text would only move the error to other words.
@@ -943,7 +945,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         """
         likelier = Counter(c.suggested for c in conflicts)
         named = dict.fromkeys(scheme for c in conflicts for scheme, _ in c.readings)
-        one_kind = len(first_evidence(text)) < 2
+        one_kind = len(first_evidence(text, selected)) < 2
         iast = has_iast_letters(text)
         return [
             {"scheme": scheme, "fits_all": one_kind and (not find_scheme_conflicts(text, "iast") if scheme == "iast" else not iast)}
@@ -1040,6 +1042,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 text = str(payload.get("text", ""))
                 source = str(payload.get("source", "iast"))
                 sign = _parse_bool(payload.get("prepend_siddham_sign"), False)
+                if source in ROMAN_SCHEMES:
+                    text = normalize_roman_width(text)
                 result: dict[str, object] = {
                     target: convert_script(
                         text,
@@ -1051,8 +1055,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 }
                 conflicts = find_scheme_conflicts(text, source)
                 result |= self._conflict_fields(conflicts)
-                result["schemes"] = self._schemes_to_offer(text, conflicts)
-                places = first_evidence(text) if conflicts else []
+                result["schemes"] = self._schemes_to_offer(text, conflicts, source)
+                places = first_evidence(text, source) if conflicts else []
                 result["mixed"] = places if len(places) == 2 else []
                 self._send_json(result)
                 return
@@ -1089,6 +1093,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 text = str(payload.get("text", ""))
                 script = str(payload.get("source_script", "iast"))
                 bhs = _parse_bool(payload.get("bhs_mode"), False)
+                if script in ROMAN_SCHEMES:
+                    text = normalize_roman_width(text)
                 analysis = analyze_verse(text, source_script=script, bhs_mode=bhs)
                 scheme_note = describe_conflicts(find_scheme_conflicts(text, script)).splitlines()
                 total_p = len(analysis.padas)

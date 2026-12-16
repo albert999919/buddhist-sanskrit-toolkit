@@ -44,6 +44,7 @@
   };
 
   const EMPTY = { siddham: "", devanagari: "", iast: "", hk: "", slp1: "" };
+  const CHECK_FAILED = "写法检查出错，这次没有提示，转写仍在。请照 IAST 一栏自行核对。";
   const THEME_LABEL = { xuan: "宣纸底", white: "白底", transparent: "透明底", transparent_gold: "透明底泥金" };
   const TRACK_LABEL = { siddham: "悉昙", devanagari: "天城", iast: "转写", chinese: "文句", note: "校记" };
   const LECTURE_FIELDS = ["doc-title", "doc-roman-mode", "doc-auto-sidd", "doc-auto-deva", "doc-sign", "doc-embed-font"];
@@ -238,10 +239,14 @@
       try {
         if (state.preset) detachPresetIfEdited(Check.convertForPage(text, source, {}).iast);
         res = Check.convertForPage(text, source, { prependSiddhamSign: byId("tr-sign").checked });
-        notice = Check.checkInput(text, source);
       } catch (err) {
         res = EMPTY;
         notice = { level: "err", text: "转写出错：" + errorText(err), actions: [] };
+      }
+      try {
+        notice = notice || Check.checkInput(text, source);
+      } catch (err) {
+        notice = { level: "err", text: CHECK_FAILED + errorText(err), actions: [] }; // the conversion stands without it
       }
     } else if (state.preset) {
       detachPresetIfEdited("");
@@ -664,16 +669,22 @@
   }
 
   /**
-   * The notice for a lecture. A line with HK and SLP1 words has no button that would change it; it is named first, and
-   * the other lines keep theirs. It can be left as it is, with a button of its own that says so if other lines are named too. Lines the reader has decided to leave as they are (`state.keptLines`) are not named again
-   * as long as they stand in the text with the same scheme selected; after that they are asked about anew.
+   * The notice for a lecture. A line with HK and SLP1 words has no button that would change it; it is named first, and the
+   * other lines keep theirs. It can be left as it is, with a button of its own that says so if other lines are named too.
+   * Lines the reader has decided to leave as they are (`state.keptLines`) are not named again as long as they stand in the
+   * text with the same scheme selected; after that they are asked about anew. Of equal lines each is settled by itself.
    */
   function checkLecture(text, mode) {
     const lines = text.split("\n");
     const found = Check.checkLectureLines(text, mode, Docx);
-    const keyOf = (i) => mode + "\n" + lines[i].trim();
-    const present = new Set(lines.map((_ln, i) => keyOf(i)));
-    state.keptLines.forEach((k) => present.has(k) || state.keptLines.delete(k));
+    const times = new Map();
+    const keys = lines.map((ln) => {
+      const t = ln.trim();
+      times.set(t, (times.get(t) || 0) + 1);
+      return [mode, times.get(t), t].join("\n");
+    });
+    const keyOf = (i) => keys[i];
+    state.keptLines.forEach((k) => keys.includes(k) || state.keptLines.delete(k));
     for (const kind of ["mixed", "hk", "slp1", "left"]) found[kind] = found[kind].filter((i) => !state.keptLines.has(keyOf(i)));
     const keep = (idx, label = "不改，照现在这样排") => ({
       label,
@@ -685,7 +696,7 @@
     const rest = checkOtherLines(lines, found, mode, (idx) => keep(idx, found.mixed.length ? "不改其余提到的行" : undefined));
     if (!found.mixed.length) return rest;
     const line = lines[found.mixed[0]];
-    const said = `「${line.trim()}」${Check.describeMixedLine(line, mode)}`;
+    const said = `第 ${found.mixed[0] + 1} 行「${line.trim()}」${Check.describeMixedLine(line, mode, Docx)}`;
     const named = found.mixed.slice(0, 1);
     if (!rest) return { level: "warn", text: said, actions: [keep(named)] };
     return { level: "warn", text: `${said}其余各行：${rest.text}`, actions: [...rest.actions, keep(named, "不改混写的那一行")] };
@@ -695,6 +706,8 @@
     const isSet = (i) => Check.isSetAsSanskrit(lines[i], mode, Docx);
     const readingsOf = (i) => Check.asciiReadings(Check.lineBody(lines[i]), isSet(i));
     const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
+    const stays = (idx) => Check.describeLettersLeft(idx.map((i) => lines[i]), mode, Docx);
+    const orName = (idx) => (idx.some((i) => Check.mayBeName(lines[i], mode, Docx)) ? "若是英文或人名，请在行首标上 [ZH]。" : "");
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
     const twoWays = hk.map(readingsOf);
     const at = twoWays.findIndex(Boolean);
@@ -712,14 +725,16 @@
         level: "warn",
         text:
           `${quote(idx)}像是普通键盘写法，照 IAST 读会丢失长音与带点字母。` +
-          `「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}，请照原文的写法选。`,
+          `「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}，请照原文的写法选。` +
+          orName(idx) +
+          stays(idx),
         actions: r.order.map((s) => actions[s]).concat(keep(idx)),
       };
     }
     if (hk.length) {
       return {
         level: "warn",
-        text: `${quote(hk)}像是普通键盘（HK）写法。若是梵文，请标上 [HK]，否则长音与带点字母会丢失。`,
+        text: `${quote(hk)}像是普通键盘（HK）写法。若是梵文，请标上 [HK]，否则长音与带点字母会丢失。${stays(hk)}`,
         actions: [{ label: "给这些行标上 [HK]", run: () => changeLines(hk, (ln) => Check.tagLine(ln, "HK")) }, keep(hk)],
       };
     }
@@ -727,7 +742,10 @@
       const r = slp1.map(readingsOf).filter(Boolean)[0];
       return {
         level: "warn",
-        text: `${quote(slp1)}按 HK 读不像梵文，像是 SLP1 写法：「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}。请核对。`,
+        text:
+          `${quote(slp1)}按 HK 读不像梵文，像是 SLP1 写法：「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}。请核对。` +
+          orName(slp1) +
+          stays(slp1),
         actions: [asSlp1(slp1, r.slp1), keep(slp1)],
       };
     }
@@ -736,7 +754,7 @@
       const scheme = Check.lineScheme(lines[left[0]], mode).toUpperCase();
       return {
         level: "warn",
-        text: `${quote(left.slice(0, 1))}现在照 ${scheme} 读，${scheme} 没有字母 ${letters}，会原样夹在悉昙字与天城体里。请核对原文与写法。`,
+        text: `第 ${left[0] + 1} 行${quote(left.slice(0, 1))}现在照 ${scheme} 读，${scheme} 没有字母 ${letters}，会原样夹在悉昙字与天城体里。请核对原文与写法。`,
         actions: [keep(left.slice(0, 1))],
       };
     }
@@ -744,7 +762,7 @@
       const d = Check.describeLectureDoubts(doubts.map((i) => lines[i]));
       return {
         level: "warn",
-        text: quote(doubts) + "里，" + d.text,
+        text: quote(doubts) + "里，" + d.text + stays(doubts),
         actions: [
           { label: `照 HK 读：${d.own}`, run: () => changeLines(doubts, (ln) => Check.settleLectureLine(ln, "own")) },
           { label: `只是句首大写：${d.iast}`, run: () => changeLines(doubts, (ln) => Check.settleLectureLine(ln, "iast")) },
@@ -754,7 +772,7 @@
     if (capitals.length) {
       return {
         level: "warn",
-        text: `${quote(capitals)}句首或专名用了大写。HK 写法里大写字母另有读法，这些地方要用小写。`,
+        text: `${quote(capitals)}句首或专名用了大写。HK 写法里大写字母另有读法，这些地方要用小写。${stays(capitals)}`,
         actions: [{ label: "把误用的大写改成小写", run: () => changeLines(capitals, Check.lowerLineCapitals) }],
       };
     }
@@ -813,7 +831,13 @@
         wrap.appendChild(previewMessage("以下从略，导出时全部收入。", false));
       }
       if (!blocks.length) wrap.appendChild(previewMessage("在上方输入讲义内容后，这里显示将要写入 Word 的各行。", false));
-      showNotice("doc-check", checkLecture(text, opts.romanInputScript) || checkHandSetLines(blocks, opts));
+      let notice;
+      try {
+        notice = checkLecture(text, opts.romanInputScript) || checkHandSetLines(blocks, opts);
+      } catch (err) {
+        notice = { level: "err", text: CHECK_FAILED + errorText(err), actions: [] };
+      }
+      showNotice("doc-check", notice);
     } catch (err) {
       wrap.appendChild(previewMessage("预览出错：" + errorText(err), true));
     }

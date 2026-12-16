@@ -220,6 +220,15 @@
     return false;
   }
 
+  /**
+   * A line with Latin letters as it is read: full-width letters, bars and daṇḍas in their ordinary form. Other lines stay. The
+   * check and the conversion both work on this, so that they never see different letters. As `_roman` in exporter.py.
+   */
+  function romanLine(line) {
+    const plain = BSTTranslit.normalizeRomanWidth(line);
+    return /[A-Za-z\u00c0-\u024f\u1e00-\u1eff]/.test(plain) ? plain : line;
+  }
+
   /** Words of a line for the English test. A capital inside a word is HK spelling: siddhaM is not "siddham". */
   function englishCandidates(line) {
     return (line.match(/[A-Za-z]+/g) || []).filter((w) => !/[a-z][A-Z]/.test(w)).map((w) => w.toLowerCase());
@@ -230,7 +239,7 @@
    * Sanskrit without diacritics ("vajra", "gate gate"). The page offers to tag such lines.
    */
   function isUntaggedLatinLine(line, romanInputScript) {
-    const t = String(line || "").trim();
+    const t = romanLine(String(line || "").trim());
     if (!t || /^[#>\[<`~|]/.test(t) || !/[A-Za-z]/.test(t)) return false;
     if (!/^[\t\x20-\x7e\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u2018\u2019]+$/.test(t)) return false;
     if (englishCandidates(t).some((w) => ENGLISH_STOPWORDS.has(w)) || /https?:|@|\d{4}/.test(t)) return false;
@@ -246,6 +255,14 @@
     note: "note",
   };
   const EXPLICIT_PREFIX_RE = /^\[(iast|hk|deva|sidd|zh|note)\]\s*(.*)$/i;
+  /** The tag of a line and the text after it, or null. Romanized text is given as `romanLine` reads it. */
+  function cutTag(line) {
+    const roman = romanLine(line);
+    const m = EXPLICIT_PREFIX_RE.exec(roman);
+    if (!m) return null;
+    const tag = m[1].toLowerCase();
+    return { tag, content: (tag === "iast" || tag === "hk" ? m[2] : line.slice(roman.length - m[2].length)).trim() };
+  }
   const SINGLE_SEED_RE = /^[aāiīuūeo][ṃḥ]?(?:\s*\|\|?)?$/i;
   const DEFAULT_HK_TO_IAST = (t) => BSTTranslit.convertScript(t, "hk", "iast");
 
@@ -254,14 +271,11 @@
    * is. The check of a lecture asks here too, so that no line is converted without having been checked.
    */
   function trackOfLine(rawLine, { romanInputScript = "iast", hkToIast = DEFAULT_HK_TO_IAST } = {}) {
-    const line = String(rawLine || "").trim();
+    const line = romanLine(String(rawLine || "").trim());
     if (line.startsWith("#")) return "heading";
     if (line.startsWith(">")) return "note";
-    const mPref = EXPLICIT_PREFIX_RE.exec(line);
-    if (mPref) {
-      const track = EXPLICIT_PREFIX_MAP[mPref[1].toLowerCase()];
-      return track === "hk" ? "iast" : track;
-    }
+    const tagged = cutTag(line);
+    if (tagged) return tagged.tag === "hk" ? "iast" : EXPLICIT_PREFIX_MAP[tagged.tag];
     const cps = Array.from(line);
     const classes = new Set(cps.map(classifyChar));
     if (classes.has("siddham")) return "siddham";
@@ -324,7 +338,7 @@
         .map((ln) => ln.trim())
         .filter(Boolean);
 
-      const bodyProbeLines = rawLines.filter(
+      const bodyProbeLines = rawLines.map(romanLine).filter(
         (ln) =>
           !ln.startsWith("#") &&
           !ln.startsWith(">") &&
@@ -365,10 +379,10 @@
           continue;
         }
 
-        const mPref = EXPLICIT_PREFIX_RE.exec(line);
-        if (mPref) {
-          const track = EXPLICIT_PREFIX_MAP[mPref[1].toLowerCase()];
-          const content = mPref[2].trim();
+        const tagged = cutTag(line);
+        if (tagged) {
+          const { tag, content } = tagged;
+          const track = EXPLICIT_PREFIX_MAP[tag];
           if (track === "iast" || track === "hk") {
             const iastContent =
               track === "hk"
@@ -390,7 +404,7 @@
         const track = trackOfLine(line, { romanInputScript, hkToIast });
         if (track === "iast") {
           const emitSidd = autoSiddham && !hasExplicitSidd;
-          appendIastWithAutoTracks(blk, romanInputScript === "hk" ? hkToIast(line) : line, {
+          appendIastWithAutoTracks(blk, romanInputScript === "hk" ? hkToIast(romanLine(line)) : romanLine(line), {
             autoDevanagari: autoDevanagari && !hasExplicitDeva,
             autoSiddham: emitSidd,
             useSign: prependSiddhamSign && !siddhamSignUsed,

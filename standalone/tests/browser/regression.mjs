@@ -151,6 +151,21 @@ await guard("slips", async () => {
   ok("输入内容不会被当成网页代码", !(await b.ev("window.__xss")) && !(await b.ev(`!!document.querySelector("#tr-notice img")`)));
 });
 
+await guard("check apart", async () => {
+  // A failing check leaves the conversion where it is
+  await b.choose("#tr-source", "iast");
+  for (const [t, want] of [["Ziva", "Ziva"], ["Zabda ||", "Zabda ||"], ["oṃ Ziva", "oṃ Ziva"]]) {
+    await b.retype("#tr-input", t);
+    ok(`词首是 Z 的词照常转写，并有提示（${t}）`, (await b.txt("#out-iast")) === want && (await b.txt("#out-siddham")) !== "" && /没有字母 Z/.test(await b.txt("#tr-notice")), (await b.txt("#out-iast")) + " | " + (await b.txt("#tr-notice")));
+  }
+  await b.ev("void (window.__check = BSTInputCheck.checkInput, BSTInputCheck.checkInput = () => { throw new Error('x'); })");
+  await b.retype("#tr-input", "hūṃ");
+  ok("写法检查出错时，转写结果仍在，并说明没有检查", (await b.txt("#out-deva")) === "हूं" && /写法检查出错/.test(await b.txt("#tr-notice")), await b.txt("#tr-notice"));
+  await b.ev("void (BSTInputCheck.checkInput = window.__check)");
+  await b.retype("#tr-input", "hūṃ");
+  ok("检查复原后提示撤下", !/出错/.test(await b.ev(`(() => { const e = document.querySelector("#tr-notice"); return getComputedStyle(e).display === "none" ? "" : e.textContent; })()`)));
+});
+
 await guard("copy", async () => {
   await b.click(`[onclick*="'light'"]`);
   await b.click(on("copySiddhamForWord"));
@@ -483,6 +498,50 @@ await guard("append", async () => {
   ok("那一行离开过文稿，再贴进来时重新发问", /SLP1.*phaṭ/.test(await buttons()), await b.txt("#doc-check"));
   await b.retype("#doc-input", "[IAST] gaxa ||");
   ok("这一行的写法里没有的字母会夹在悉昙里，指出是哪个字母、照哪种写法读", /照 IAST 读，IAST 没有字母 x/.test(await b.txt("#doc-check")) && (await buttons()) === "" && (await allButtons()).join() === KEEP, await b.txt("#doc-check"));
+  // Two equal lines are two questions: the button settles the one that is named, and says which it is
+  await b.retype("#doc-input", "[IAST] gaxa ||\n\n[IAST] gaxa ||");
+  const firstOf = await b.txt("#doc-check");
+  await press(KEEP);
+  const secondOf = await b.txt("#doc-check");
+  ok("同一行出现两次：「不改」只管第 1 行，第 3 行照样提示", /第 1 行/.test(firstOf) && /第 3 行.*没有字母 x/.test(secondOf), firstOf + " | " + secondOf);
+  await press(KEEP);
+  ok("第 3 行也「不改」之后不再提示", !/没有字母/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  await b.retype("#doc-input", "[IAST] gaxa ||\n\n[IAST] gaxa ||\n\n[IAST] gaxa ||");
+  ok("再添一行同样的，又就新添的一行发问", /第 5 行/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  await b.retype("#doc-input", "kSa suKa\n\nkSa suKa");
+  await press(KEEP);
+  ok("混写的行也是一行一行问", /第 3 行.*混有两种写法/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  // "不改" settles all that is said about the line, so the letters that stay are said as well
+  await b.retype("#doc-input", "[IAST] kSa gaxa ||");
+  ok("写法可疑的行若另有留下的字母，同时说明", /请照原文的写法选.*IAST 没有字母 x，会原样留下/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  await b.retype("#doc-input", "[HK] ziva Paw ||");
+  ok("混写的行也说明哪个字母会留下", /混有两种写法.*HK 没有字母 w，会原样留下/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  // Full-width letters and daṇḍas: what is checked is what is converted
+  const VAJRA = ["𑖪𑖕𑖿𑖨 𑗃", "वज्र ॥", "vajra ||"];
+  for (const t of ["[IAST] vajｒa ||", "ｖajra ॥", "[HK] vajra ｜｜", "vajra \u{115C3}"]) {
+    await b.retype("#doc-input", t);
+    const body = await exported("exportLectureDocx");
+    ok(`全角字母与杖号照平常写法读（${t}）`, !(await allButtons()).length && sameRows(await previewRows(), VAJRA) && sameRows(bodyRows(body), VAJRA), body);
+  }
+  await b.retype("#doc-input", "[HK] maＲi ||");
+  ok("全角的 Ｒ 也照样发问", /在 HK 里读 maṛi，在 SLP1 里读 maṇi/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  await b.retype("#doc-input", "[ZH] ｖajra ॥");
+  ok("标了 [ZH] 的行照原字印", sameRows(await previewRows(), ["ｖajra ॥"]) && !(await allButtons()).length, await b.txt("#doc-preview"));
+  await b.retype("#doc-input", '[HK] "hUM" <hUM> & \'haM ||');
+  const marks = ["\"𑖮𑖳𑖽\" <𑖮𑖳𑖽> & \u{115C4}𑖮𑖽 𑗃", "\"हूं\" <हूं> & ऽहं ॥"];
+  const quoted = bodyRows(await exported("exportLectureDocx"));
+  ok("引号、尖括号与 & 在导出的 Word 里与预览相同", sameRows(quoted, await previewRows()) && quoted[0].startsWith('"') && quoted[0].includes("<") && quoted[0].includes("& ") && quoted[1] === marks[1], quoted.join(" / "));
+  // With HK selected for the page every line that is converted is asked about, whatever closes it
+  await b.choose("#doc-roman-mode", "hk");
+  for (const t of ["Darma", "Darma |", "Darma ||", "Darma ।", "Darma ॥", "1. Darma ॥", "Danube"]) {
+    await b.retype("#doc-input", t);
+    ok(`讲义选 HK，会读成 ḍ 的词一律发问，并说明英文怎样标（${t}）`, /按 HK 读不像梵文.*ḍa.*若是英文或人名，请在行首标上 \[ZH\]/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  }
+  await b.retype("#doc-input", "[ZH] Danube");
+  ok("标上 [ZH] 即不再发问，照普通文句排", sameRows(await previewRows(), ["Danube"]) && !(await allButtons()).length, await b.txt("#doc-check"));
+  await b.retype("#doc-input", "Darma ziva ॥");
+  ok("词首大写的 SLP1 词在 HK 词旁，报混写", /「ziva」像 HK.*「Darma」像 SLP1/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  await b.choose("#doc-roman-mode", "iast");
   // A line is checked whatever it begins with: every line that is converted can be asked about
   for (const t of ["(Paw) ||", "1. Paw ||", "[1] Paw ||", "\"Paw\" ||", "- Paw ||", "|| Paw ||", "\u0965 Paw ||", "1. oM maNipadme hUM ||", "[HK] phaT ||\n\n1. Paw ||"]) {
     await b.retype("#doc-input", t);

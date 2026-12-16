@@ -25,6 +25,7 @@ _MAX_WORD = 48
 _MAX_LINE = 160
 _WORD_RE = re.compile(r"[A-Za-z~À-ɏḀ-ỿ̀-ͯ]+")
 _ASCII_WORD_RE = re.compile(r"[A-Za-z~]+")
+_ANY_WORD_RE = re.compile(r"(?:[^\W\d_]|[~̀-ͯ])+")  # letters of every script
 # Letters that neither Harvard-Kyoto nor SLP1 uses (compared after NFC and lowercasing)
 _IAST_ONLY_RE = re.compile("[āīūṛṝḷḹṅñṭḍṇśṣṃṁḥēō]|[rl]̥|m̐")
 _HK_LETTERS_RE = re.compile(r"[aAiIuURekgGcjJTDNtdnpbmyrlvzSshMHo~]+")
@@ -92,6 +93,7 @@ _HEAD_WORD_RE = re.compile(
 _ENGLISH_RE = re.compile(
     "^(?:bAe$|mSc$|exFAT$|anesthetiz|chedzoy|cuzco|ghazvanid|kazakh|khazar|khazis?$|kolkhoz|morbidezza|nazcan?$|podhoretz|rhizocephal|vaduz$|valdez|victoza|ziv$|zucchett|zucchin|zukerman|zukor|zurich)"
 )
+_BARS_RE = re.compile("[|\uff5c\u0964\u0965\U000115c2\U000115c3]")  # they close a line of Sanskrit, in any of their forms
 # Aspirates that are frequent in Sanskrit and rare in English
 _ASPIRATE_RE = re.compile("[kbdjṭḍ]h|cch|sth")
 
@@ -108,6 +110,7 @@ class SchemeConflict:
     unread: tuple[tuple[str, str], ...] = ()  # (scheme, letters it does not have), for the readings in which some are left
     # Only if the line mixes HK and SLP1: (scheme, word, reading) of a word that fits HK only and of one that fits SLP1 only
     mixed: tuple[tuple[str, str, str], ...] = ()
+    left: str = ""  # letters of a lecture line that stay among the aksharas if it is converted as it is; see ``leftover_conflict``
 
 
 def _blank_protected_spans(text: str) -> str:
@@ -277,7 +280,7 @@ def scheme_evidence(line: str, sanskrit: bool = False) -> dict[str, tuple[str, .
 
     Beside IAST letters a plain word such as ``bodhi`` is IAST; only words that would be misread as IAST count there.
     A word told by the capital at its head alone (``Pala``) counts beside other SLP1 words, and in a line that is known to
-    be Sanskrit, by its bars or because the caller says so; in neither case beside HK words or IAST letters.
+    be Sanskrit, by its bars or because the caller says so; in neither case beside IAST letters.
     """
     found: dict[str, list[str]] = {"hk": [], "slp1": []}
     beside_iast = bool(_iast_words(line))
@@ -287,7 +290,7 @@ def scheme_evidence(line: str, sanskrit: bool = False) -> dict[str, tuple[str, .
             head_only.append(word)
         elif (scheme := _word_scheme(word)) and (not beside_iast or _is_misread_as_iast(word)):
             found[scheme].append(word)
-    if not beside_iast and not found["hk"] and (found["slp1"] or sanskrit or "|" in line):
+    if not beside_iast and (found["slp1"] or sanskrit or _BARS_RE.search(line)):
         found["slp1"] += head_only
     return {scheme: tuple(words) for scheme, words in found.items()}
 
@@ -312,9 +315,16 @@ def ascii_readings(line: str, sanskrit: bool = False) -> tuple[tuple[str, str], 
     return pairs[::-1] if balance > 0 else pairs
 
 
+def _read_as_sanskrit(line: str, selected: str) -> bool:
+    """True if the first letter of a word told by its capital alone has a value in the selected scheme. HK makes ``ḍarma`` of
+    ``Darma`` and ``ṅordon`` of ``Gordon``, which is wrong for a name as well, so there the word is asked about."""
+    return selected == "hk" and any(w[0] in "GJTD" and _is_head_only(w) for w in _ascii_words(line))
+
+
 def check_line(line: str, selected: str, sanskrit: bool = False) -> tuple[list[str], tuple[tuple[str, str], ...], bool]:
     """Return the words of ``line`` that do not fit ``selected``, the readings that may be meant, and whether the line
     mixes Harvard-Kyoto and SLP1, so that neither reading fits all of it. ``sanskrit``: see ``scheme_evidence``."""
+    sanskrit = sanskrit or _read_as_sanskrit(line, selected)
     if selected == "iast":
         words = _misread_words(line, sanskrit)
         if not words:
@@ -325,10 +335,10 @@ def check_line(line: str, selected: str, sanskrit: bool = False) -> tuple[list[s
     if selected not in ("hk", "slp1"):
         return [], (), False
     words = _iast_words(line)
-    if words:
-        return words, (("iast", convert_script(line, "iast", "iast").strip()),), False
-    other = "slp1" if selected == "hk" else "hk"
     evidence = scheme_evidence(line, sanskrit)
+    if words:
+        return words, (("iast", convert_script(line, "iast", "iast").strip()),), bool(evidence["hk"] and evidence["slp1"])
+    other = "slp1" if selected == "hk" else "hk"
     if not evidence[other]:
         return [], (), False
     mixed = bool(evidence[selected])
@@ -341,12 +351,22 @@ def _unread(line: str, scheme: str) -> str:
     return " ".join(dict.fromkeys(left))[:15]
 
 
+def _letters_left(word: str, selected: str) -> list[str]:
+    """Letters of ``word`` that ``selected`` does not have and that stay among the aksharas: those of ``_WORD_RE``, and cased
+    letters of any other kind, full width or Cyrillic, which are easily taken for Latin ones. Han characters have no case
+    and may well stand in a line. The V of ``Vajra`` in HK is none of them, since it comes out as v."""
+    if selected != "iast":
+        word = convert_script(word, selected, "iast")
+    others = (t.value for t in tokenize(word, "iast") if t.kind == "other")
+    return [v for v in others if _WORD_RE.fullmatch(v) or any(unicodedata.category(c) in ("Lu", "Ll", "Lt") for c in v)]
+
+
 def leftover_conflict(number: int, line: str, selected: str) -> SchemeConflict | None:
     """Report a line of Sanskrit with letters that ``selected`` does not have, so that they stay as they are (``wax`` in IAST)."""
-    words = [w for w in _WORD_RE.findall(unicodedata.normalize("NFC", line)) if any(t.kind == "other" for t in tokenize(w, selected))]
+    words = [w for w in _ANY_WORD_RE.findall(unicodedata.normalize("NFC", line)) if _letters_left(w, selected)]
     if not words:
         return None
-    left = dict.fromkeys(t.value for w in words for t in tokenize(w, selected) if t.kind == "other")
+    left = dict.fromkeys(v for w in words for v in _letters_left(w, selected))
     return SchemeConflict(
         number,
         _cut(line.strip(), _MAX_LINE, line.strip().find(words[0])),
@@ -386,7 +406,7 @@ def conflicts_in_lines(lines: Iterable[tuple[int, str, str]], sanskrit: bool = F
         words, readings, mixed = check_line(line, selected, sanskrit)
         if words:
             line = unicodedata.normalize("NFC", line).strip()
-            evidence = scheme_evidence(line, sanskrit) if mixed else {}
+            evidence = scheme_evidence(line, sanskrit or _read_as_sanskrit(line, selected)) if mixed else {}
             found.append(
                 SchemeConflict(
                     number,
@@ -408,14 +428,14 @@ def find_scheme_conflicts(text: str, selected: str) -> list[SchemeConflict]:
     return conflicts_in_lines((i, ln, selected) for i, ln in enumerate(lines, 1))
 
 
-def first_evidence(text: str) -> list[dict[str, object]]:
+def first_evidence(text: str, selected: str = "iast") -> list[dict[str, object]]:
     """Where ``text`` first has a word that makes sense in Harvard-Kyoto only, and where one that does in SLP1 only.
 
     With both in it, the whole text can be converted in neither scheme.
     """
     found: dict[str, dict[str, object]] = {}
     for number, line in enumerate(re.split(r"\r\n|\r|\n", _blank_protected_spans(text)), 1):
-        for scheme, words in scheme_evidence(line).items():
+        for scheme, words in scheme_evidence(line, _read_as_sanskrit(line, selected)).items():
             if words and scheme not in found:
                 found[scheme] = {"scheme": scheme, "line": number, "word": _cut(words[0], _MAX_WORD)}
         if len(found) == 2:
@@ -437,12 +457,22 @@ def describe_conflicts(conflicts: list[SchemeConflict], *, shown: int = 3) -> st
         return ""
 
     def where(c: SchemeConflict, lang: str) -> str:
+        said = spelling(c, lang)
+        if c.left and lang == "zh":
+            said += f"，{_NAMES[c.selected]} 没有字母 {c.left}，不改就会原样留下"
+        elif c.left:
+            said += f", {_NAMES[c.selected]} has no {c.left}, which will be left as it is"
+        return said
+
+    def spelling(c: SchemeConflict, lang: str) -> str:
         head = f"第 {c.line} 行" if lang == "zh" else f"line {c.line}:"
         if c.mixed:
             a, b = ((w, s.upper()) for s, w, _ in c.mixed)
+            beside = " ".join(c.tokens) if c.suggested == "iast" else ""
             if lang == "zh":
-                return f"{head}混有两种写法，{a[0]} 像 {a[1]}，{b[0]} 像 {b[1]}，请分成两行"
-            return f"{head} mixes two schemes, {a[0]} looks like {a[1]} and {b[0]} like {b[1]}, please separate them"
+                return f"{head}混有两种写法，{a[0]} 像 {a[1]}，{b[0]} 像 {b[1]}，请分成两行" + (f"，另有 IAST 字母（{beside}）" if beside else "")
+            return f"{head} mixes two schemes, {a[0]} looks like {a[1]} and {b[0]} like {b[1]}, please separate them" + (
+                f"; it has IAST letters too ({beside})" if beside else "")
         if not c.readings:
             scheme, left = c.unread[0]
             if lang == "zh":

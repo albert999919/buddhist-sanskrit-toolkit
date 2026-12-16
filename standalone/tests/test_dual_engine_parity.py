@@ -24,7 +24,6 @@ import hashlib
 import json
 from pathlib import Path
 import random
-import re
 import subprocess
 import sys
 import tempfile
@@ -246,7 +245,26 @@ def build_checked_lectures(scheme_lines: list[str], count: int = 4000) -> list[s
     forms = ["{}", "{} ||", "({}) ||", "1. {} ||", "[1] {} ||", '"{}" ||', "'{} ||", "- {} ||", "* {} ||", "\u2022 {} |", "|| {} ||", "| {} |",
              "\u0965 {} ||", "\u0964 {}", "{} \u0965", "({})", "2) {}", "[IAST] {}", "[HK] ({}) ||", "[HK] {}", "# {}", "> {}", "[ZH] {} ||", "唵 {} ||",
              "`唵` {} ||", "\u3000{} ||", "{}, {}.", "`{} ||", "{}` ||", "`{}` {} ||"]
-    return ["\n".join(rng.choice(forms).replace("{}", rng.choice(scheme_lines)) for _ in range(rng.randint(1, 4))) for _ in range(count)]
+    stray = ["\u0430", "\u0142", "\u0301", "\U0001d41a", "\u03b1", "\u00df", "\uff52", "\uff32"]  # Cyrillic, Greek and the like, easily taken for Latin letters
+
+    def retype(line: str) -> str:
+        """Letters, bars and daṇḍas as a Chinese IME or a copied passage may have them."""
+        if rng.random() < 0.6:
+            return line
+        bar = rng.choice(["\uff5c\uff5c", "\u0965", "\U000115c3", "||"])
+        chance = rng.choice([0, 0.1, 1])
+        line = "".join(chr(ord(c) + 0xFEE0) if c.isascii() and c.isalpha() and rng.random() < chance else c for c in line.replace("||", bar))
+        if rng.random() < 0.1:
+            at = rng.randint(0, len(line))
+            line = line[:at] + rng.choice(stray) + line[at:]
+        return line
+
+    return ["\n".join(retype(rng.choice(forms).replace("{}", rng.choice(scheme_lines))) for _ in range(rng.randint(1, 4))) for _ in range(count)]
+
+
+def is_stray_letter(c: str) -> bool:
+    """A letter that has no place among aksharas: one with upper and lower case, full-width ones included, or a combining mark."""
+    return unicodedata.category(c) in ("Lu", "Ll", "Lt") or "\u0300" <= c <= "\u036f"
 
 
 def python_readings(line: str) -> list:
@@ -323,6 +341,7 @@ async function main() {{
     return {{
       named: t.split("\\n").map((_ln, i) => Object.keys(found).filter((k) => k !== "plain" && found[k].includes(i)).join()),
       tracks: t.split("\\n").map((ln) => docxExp.trackOfLine(ln)),
+      left: t.split("\\n").map((ln) => (check.lineScheme(ln, "iast") === "iast" ? check.lettersLeftInLine(ln, "iast").join(" ") : null)),
     }};
   }});
   const patterns = [check.COMMON_WORD_PARTS, check.HEAD_WORDS, check.ENGLISH_WORDS];
@@ -514,23 +533,27 @@ def main() -> None:
         print(f"PASS: {len(scheme_lines)} HK/SLP1 lines: readings, order and evidence identical; the page warns wherever Python does.")
 
         # The two checks of a lecture before it is exported. A converted line that neither names has no Latin letters left
-        named = silent = 0
+        named = silent = stay = 0
         for text, js in zip(checked, node_out["checked"], strict=True):
             # The page reads IAST letters in an [HK] line as IAST by itself, so there it has nothing to ask; Python reports them
             found = find_collation_conflicts(text)
             python = {c.line for c in found}
             by_page_too = {c.line for c in found if (c.selected, c.suggested) != ("hk", "iast")}
+            letters = {c.line: c.left or ("" if c.readings else c.unread[0][1]) for c in found}
             named += len(by_page_too)
-            for number, (line, kinds_named, track) in enumerate(zip(text.split("\n"), js["named"], js["tracks"], strict=True), 1):
+            for number, (line, kinds_named, track, left) in enumerate(zip(text.split("\n"), js["named"], js["tracks"], js["left"], strict=True), 1):
                 assert kinds_named or number not in by_page_too, f"Only Python names line {number}: {text!r}"
+                if track == "iast" and left is not None:
+                    assert letters.get(number, "") == left, f"Other letters stay: {line!r}: {letters.get(number)!r} / {left!r}"
+                    stay += bool(left)
                 if track != "iast" or (kinds_named and number in python):
                     continue
                 silent += 1
                 for row in (ln for b in parse_collation_text(line) for ln in b.lines if ln.track in ("siddham", "devanagari")):
-                    left = re.search("[A-Za-zÀ-ɏḀ-ỿ]", scheme_check._blank_protected_spans(row.text))
-                    assert not left or (kinds_named and number in python), f"Latin letters without a question: {line!r} -> {row.text!r}"
-        assert named > 2000 and silent > 500, (named, silent)
-        print(f"PASS: {len(checked)} lectures with numbers, brackets and bars: {named} lines named by both, no converted line escapes the check.")
+                    kept = any(map(is_stray_letter, scheme_check._blank_protected_spans(row.text)))
+                    assert not kept or (kinds_named and number in python), f"Latin letters without a question: {line!r} -> {row.text!r}"
+        assert named > 2000 and silent > 500 and stay > 500, (named, silent, stay)
+        print(f"PASS: {len(checked)} lectures with numbers, brackets, bars and full-width letters: {named} lines named by both, no converted line escapes the check.")
 
         verify_docx_and_odttf(tmp_docx)
         print(

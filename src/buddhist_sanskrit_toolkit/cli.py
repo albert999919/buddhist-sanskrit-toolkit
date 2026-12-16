@@ -319,8 +319,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             _warn_conflicts(
                 find_collation_conflicts(raw),
-                "HK 写法的行请在行首加 [HK]，IAST 写法的行用 [IAST]，SLP1 写法的行请先转成 IAST。 / "
-                "Put [HK] before Harvard-Kyoto lines and [IAST] before IAST lines; convert SLP1 lines to IAST first.",
+                "HK 写法的行请在行首加 [HK]，IAST 写法的行用 [IAST]，英文或人名的行用 [ZH]，SLP1 写法的行请先转成 IAST。 / "
+                "Put [HK] before Harvard-Kyoto lines, [IAST] before IAST lines and [ZH] before English or names; "
+                "convert SLP1 lines to IAST first.",
             )
             if ext in (".html", ".htm"):
                 export_html(

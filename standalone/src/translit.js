@@ -993,6 +993,24 @@
     return parts;
   }
 
+  /**
+   * Write full-width letters and bars, typed through a Chinese IME, and daṇḍas as they are typed in roman text: "vajｒa ॥"
+   * is "vajra ||". Code spans, URLs and citations stay. The engine does not do this by itself; whoever checks a text before
+   * converting it has to check and convert the same letters. As `normalize_roman_width` in translit.py.
+   */
+  function normalizeRomanWidth(text) {
+    return splitProtected(text)
+      .map((p) =>
+        p.isProtected
+          ? p.text
+          : p.text
+              .replace(/[\uFF21-\uFF3A\uFF41-\uFF5A\uFF5C]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+              .replace(/[\u0965\u{115C3}]/gu, "||")
+              .replace(/[\u0964\u{115C2}]/gu, "|")
+      )
+      .join("");
+  }
+
   function tokenize(text, sourceScript, options = {}) {
     const { preserveProtected = true, stripSiddhamSign = false } = options;
     const script = String(sourceScript || "")
@@ -1189,6 +1207,7 @@
     CANDRABINDU_IAST,
     normalizeIso15919ToIast,
     splitProtected,
+    normalizeRomanWidth,
     tokenize,
     renderTokens,
     convertScript,

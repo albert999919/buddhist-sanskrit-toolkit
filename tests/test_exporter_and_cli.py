@@ -90,6 +90,18 @@ class TestExporterWebAndCLI(unittest.TestCase):
                     self.assertIn(text, body)
                 self.assertNotIn("[HK]", body)
 
+    def test_full_width_letters_are_read_as_ordinary_ones(self) -> None:
+        rows = ["𑖪𑖕𑖿𑖨 𑗃", "वज्र ॥", "vajra ||"]
+        for text in ("[IAST] vajｒa ||", "vajｒa ॥", "[ＨＫ] ｖａｊｒａ ｜｜", "[HK] vajra \U000115c3", "vajra \U000115c3"):
+            self.assertEqual([t.text for t in parse_collation_text(text)[0].lines], rows, text)
+            self.assertEqual(find_collation_conflicts(text), [], text)
+        # The check reads the same letters as the conversion
+        self.assertEqual([(c.suggested, c.tokens) for c in find_collation_conflicts("[HK] maＲi ||")], [("slp1", ("maRi",))])
+        self.assertEqual([c.unread for c in find_collation_conflicts("[IAST] v\u0430jra ||")], [(("iast", "\u0430"),)])  # Cyrillic
+        # What is not converted is printed as it was written
+        for text, want in (("[ZH] ｖａ ॥", "ｖａ ॥"), ("ＡＢＣ", "ＡＢＣ"), ("नमः ॥", "नमः ॥"), ("[DEVA] नमः ॥ ａ", "नमः ॥ ａ"), ("> ａ ॥", "ａ ॥"), ("佛ＡＢ", "佛ＡＢ")):
+            self.assertEqual([t.text for t in parse_collation_text(text)[0].lines], [want], text)
+
     def test_draft_lines_in_the_wrong_scheme_are_reported(self) -> None:
         draft = (
             "# oM hUM\n"
@@ -269,6 +281,10 @@ class TestExporterWebAndCLI(unittest.TestCase):
             self.assertEqual((wrong["conflict_total"], wrong["conflicts"][0]["suggested"]), (1, "iast"))
             right = ask("/api/translit", {"text": "oM maNipadme hUM", "source": "hk"})
             self.assertEqual((right["conflict_total"], right["devanagari"]), (0, "ओं मणिपद्मे हूं"))
+            wide = ask("/api/translit", {"text": "vajｒa ॥", "source": "iast"})
+            self.assertEqual((wide["conflict_total"], wide["siddham"], wide["iast"]), (0, "𑖪𑖕𑖿𑖨 𑗃", "vajra ||"))
+            self.assertEqual(ask("/api/translit", {"text": "maＲi", "source": "hk"})["conflicts"][0]["suggested"], "slp1")
+            self.assertEqual(ask("/api/export-check", {"text": "[IAST] kSa gaxa ||"})["conflicts"][0]["left"], "x")
             self.assertEqual(ask("/api/export-check", {"text": "[HK] oM hUM"})["conflict_total"], 0)
             self.assertEqual(ask("/api/export-check", {"text": "oM hUM ||"})["conflict_total"], 1)
             many = ask("/api/translit", {"text": "hūṃ\n" * 30, "source": "hk"})
@@ -283,6 +299,9 @@ class TestExporterWebAndCLI(unittest.TestCase):
                 ("oM maRipadme hUM\nkSa jJa", "iast", [("slp1", False), ("hk", False)]),
                 ("oM maNipadme hUM oM maRipadme hUM", "iast", [("slp1", False), ("hk", False)]),
                 ("kSa suKa", "iast", [("hk", False), ("slp1", False)]),
+                ("Darma ziva ||", "iast", [("hk", False), ("slp1", False)]),
+                ("Darma ziva", "hk", [("hk", False), ("slp1", False)]),
+                ("Gordon", "hk", [("slp1", True)]),
                 ("oM maRipadme hUM phaT", "iast", [("slp1", False), ("hk", False)]),
                 ("oM maRipadme hUM phaT", "slp1", [("slp1", False), ("hk", False)]),
                 ("oM maRipadme hUM\nkSa jJa", "slp1", [("hk", False)]),

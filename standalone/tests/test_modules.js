@@ -96,7 +96,7 @@ for (const [t, a, b] of [[HK1 + " " + SL1, "maNipadme", "maRipadme"], ["kSa suKa
   for (const ln of [t, "[IAST] " + t, "[HK] " + t]) {
     if (t.includes("\n")) continue;
     assert.deepStrictEqual(I.checkLectureLines(ln, "iast", D), { mixed: [0], hk: [], slp1: [], left: [], doubts: [], capitals: [], plain: [] }, ln);
-    assert.ok(I.describeMixedLine(ln, "iast").includes(`「${a}」像 HK`));
+    assert.ok(I.describeMixedLine(ln, "iast", D).includes(`「${a}」像 HK`));
   }
 }
 // In different lines: each button changes the lines of one kind only, and both together leave plain IAST.
@@ -294,7 +294,36 @@ const rowsOf = (iast) => [T.convertScript(iast, "iast", "siddham"), T.convertScr
 const lectureRows = (t, mode) => [].concat(...D.parseCollationText(t, { romanInputScript: mode, hkToIast: I.hkToIast }).map((b) => b.lines.map((l) => l.text)));
 {
   const words = [["phaT", "Paw", "phaṭ"], ["zAnti", "SAnti", "śānti"], ["kRSNa", "kfzRa", "kṛṣṇa"], ["maNDala", "maRqala", "maṇḍala"],
-    ["ziva", "Siva", "śiva"], ["bhavati", "Bavati", "bhavati"], ["maNipadme", "maRipadme", "maṇipadme"], ["phala", "Pala", "phala"]];
+    ["ziva", "Siva", "śiva"], ["bhavati", "Bavati", "bhavati"], ["maNipadme", "maRipadme", "maṇipadme"], ["phala", "Pala", "phala"], ["dharma", "Darma", "dharma"]];
+  const ends = ["", " |", " ||", " \uff5c", " \uff5c\uff5c", " \u0964", " \u0965", " \u{115C2}", " \u{115C3}"];
+  // A name in full width or with some letter of it in full width, as a Chinese IME may leave it
+  const wide = (t, at) => Array.from(t, (c, i) => (/[A-Za-z]/.test(c) && (at < 0 || i === at) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c)).join("");
+  const widths = (w) => [w, wide(w, -1), ...Array.from(w, (_c, i) => wide(w, i)).filter((x) => x !== w)];
+  const level = (rows) => rows.map((x) => I.normalizeRomanWidth(x).replace("\u2019", "'"));
+  const isQuiet = (t, mode) => ["", "plain"].includes(kindsOf(t, mode));
+  {
+    let quiet = 0, asked = 0, left = 0;
+    const judge = (t, mode, right) => {
+      if (!isQuiet(t, mode)) return asked++;
+      quiet++;
+      const rows = lectureRows(t, mode);
+      if (rows.length === 1 && rows[0] === t) return left++; // not converted: it stands as it was written
+      assert.deepStrictEqual(level(rows), level(rowsOf(right)), "wrong without a notice: " + JSON.stringify([t, mode]));
+    };
+    for (const end of ends)
+      for (const mode of ["iast", "hk"])
+        for (const tag of ["", "[IAST] ", "[HK] "])
+          for (const [hk, slp1, iast] of words) {
+            const right = (x) => (x + end).trim();
+            for (const w of [hk, slp1, iast].filter((x) => x !== "Siva")) for (const x of widths(w)) judge(tag + x + end, mode, right(iast));
+            for (const [hk2, slp2, iast2] of words) {
+              if ([slp1, slp2].includes("Siva")) continue;
+              judge(tag + hk + " " + slp2 + end, mode, right(iast + " " + iast2));
+              judge(tag + slp1 + " " + hk2 + end, mode, right(iast + " " + iast2));
+            }
+          }
+    assert.ok(quiet > 2000 && asked > 5000 && left > 50, [quiet, asked, left].join());
+  }
   const forms = ["@ ||", "(@) ||", "1. @ ||", "12) @ ||", "[1] @ ||", "[2a] @ ||", "\"@\" ||", "'@ ||", "\u2019@ ||", "- @ ||", "* @ ||", "\u2022 @ ||", "+ @ ||",
     "|| @ ||", "| @ |", "\u0965 @ ||", "\u0964 @ ||", "\u3000(@) ||", "\t1. @ ||", "... @ ||", "= @ ||", "& @ ||", "/ @ /||", "@ || 1 ||", "@ (1) ||"];
   let checked = 0, quiet = 0;
@@ -306,7 +335,6 @@ const lectureRows = (t, mode) => [].concat(...D.parseCollationText(t, { romanInp
             for (const before of ["", "[HK] phaT ||\n", "[IAST] phaṭ ||\n\n"]) {
               const t = before + tag + form.replace("@", written);
               // HK lines come out with one form of the bars and the avagraha; that is no matter of reading
-              const level = (rows) => rows.map((x) => I.normalizeRomanWidth(x).replace("\u2019", "'"));
               const want = level((before ? rowsOf("phaṭ ||") : []).concat(rowsOf(form.replace("@", iast).trim())));
               const got = level(lectureRows(t, mode));
               checked++;
@@ -332,15 +360,75 @@ for (const [t, mode, want] of [
 for (const t of ["Palace", "Crystal Palace", "1. Crystal Palace", "Pali", "Pali Text Society", "Palm", "Pala", "Gordon", "Binder", "Danube", "Cedar", "Kalu", "Tarzan", "Phalanx",
   "Earthwork", "Frozen", "Modernized", "Pawn", "Dozen", "Jaw", "Zurich 1999", "Kazakhstan", "zucchini", "Anesthetized", "MSc", "Valdez"])
   for (const mode of ["iast", "hk"]) {
-    // With HK selected the capital itself is asked about, since it has a value there: G is ṅ
-    assert.ok(["", "plain", ...(mode === "hk" ? ["capitals", "doubts"] : [])].includes(kindsOf(t, mode)), t + " / " + mode + ": " + kindsOf(t, mode));
+    // With HK selected a capital that has a value there is asked about, for a name as well: G is ṅ
+    const hasValue = mode === "hk" && /(?<![A-Za-z])[GJTD]/.test(t);
+    assert.ok(["", "plain", ...(mode === "hk" ? ["capitals", "doubts"] : []), ...(hasValue ? ["slp1"] : [])].includes(kindsOf(t, mode)), t + " / " + mode + ": " + kindsOf(t, mode));
     // Page 1 converts everything, so it does name letters that IAST lacks (z, w, x, f)
-    if (!/[zwxf]/i.test(t)) assert.ok(!((I.checkInput(t, mode) || {}).actions || []).some((a) => /^(hk|slp1)$/.test(a.source)), t + " / " + mode);
+    if (!/[zwxf]/i.test(t)) assert.ok(hasValue || !((I.checkInput(t, mode) || {}).actions || []).some((a) => /^(hk|slp1)$/.test(a.source)), t + " / " + mode);
   }
-for (const [t, want] of [["Pala ||", "hk"], [I.tagLine("Pala", "IAST"), "hk"], ["Pala maRi", "hk"], ["Pala maNi", "hk"], ["Pāli Pala ||", ""]]) assert.strictEqual(kindsOf(t, "iast"), want, t);
-assert.deepStrictEqual(I.schemeEvidence("Pala maNi ||"), { hk: ["maNi"], slp1: [] }); // a name beside an HK word is no mixture
+for (const t of ["Gordon", "Danube", "Darma"]) {
+  const name = I.convertForPage(t, "hk", {}).iast;
+  assert.ok(/^[ṅḍ]/.test(name) && I.checkInput(t, "hk").text.includes(name), t); // what the capital has made of it is shown
+  assert.strictEqual(kindsOf(t, "hk"), "slp1", t);
+  assert.ok(I.mayBeName(t, "hk", D) && !I.mayBeName(t + " maRi", "hk", D), t);
+}
+for (const [t, want] of [["Pala ||", "hk"], [I.tagLine("Pala", "IAST"), "hk"], ["Pala maRi", "hk"], ["Pala maNi", "hk"], ["Pala maNi ||", "mixed"], ["Pāli Pala ||", ""]]) assert.strictEqual(kindsOf(t, "iast"), want, t);
+// Beside an HK word it is a mixture where the line is known to be Sanskrit; elsewhere it may be a name
+assert.deepStrictEqual(["Pala maNi ||", "Pala maNi"].map((t) => I.schemeEvidence(t)), [{ hk: ["maNi"], slp1: ["Pala"] }, { hk: ["maNi"], slp1: [] }]);
 assert.deepStrictEqual([I.schemeEvidence("Pala"), I.schemeEvidence("Pala", true)], [{ hk: [], slp1: [] }, { hk: [], slp1: ["Pala"] }]);
 for (const t of ["Paw", "Bavati", "ziva", "praviSati", "BAvayet"]) assert.ok(I.isMisreadAsIast(t) && kindsOf(t, "iast") === "hk", t);
+// Full-width letters and daṇḍas are checked and converted in their ordinary form, in lines that are converted; others stay as written
+for (const [t, mode, want] of [
+  ["[IAST] vajｒa ||", "iast", ["𑖪𑖕𑖿𑖨 𑗃", "वज्र ॥", "vajra ||"]], ["[ＨＫ] hＵM \u0965", "iast", ["𑖮𑖳𑖽 𑗃", "हूं ॥", "hūṃ ||"]], ["vajra \u{115C3}", "hk", ["𑖪𑖕𑖿𑖨 𑗃", "वज्र ॥", "vajra ||"]],
+  ["ＡＢＣ", "iast", ["ＡＢＣ"]], ["[ZH] ｖａ ॥", "iast", ["ｖａ ॥"]], ["नमः ॥", "iast", ["नमः ॥"]], ["南无ＡＢ", "iast", ["南无ＡＢ"]],
+  ["[IAST] `ｒ` vajra", "iast", ["`ｒ` 𑖪𑖕𑖿𑖨", "`ｒ` वज्र", "`ｒ` vajra"]],
+]) {
+  assert.deepStrictEqual(lectureRows(t, mode), want, t);
+  assert.ok(["", "plain"].includes(kindsOf(t, mode)), t);
+}
+assert.strictEqual(kindsOf("[HK] maＲi ||", "iast"), "slp1");
+assert.strictEqual(I.lowerLineCapitals("[HK] Ｎamo buddhAya"), "[HK] namo buddhAya");
+// Cased letters of other alphabets are named: U+0430 is Cyrillic. Han characters may stand in a line.
+for (const t of ["[IAST] v\u0430jra ||", "[HK] v\u0430jra ||", "v\u0430jra ||", "[IAST] \u{1d41a} ||"]) assert.strictEqual(kindsOf(t, "iast"), "left", t);
+assert.strictEqual(kindsOf("[IAST] vajra 金刚 ||", "iast"), "");
+// A notice about the spelling also names the letters that would stay if the line is left as it is
+assert.ok(I.describeLettersLeft(["[IAST] kSa gaxa ||", "ziva ||"], "iast", D).includes("IAST 没有字母 x z"));
+assert.ok(I.describeMixedLine("[HK] ziva Paw ||", "iast", D).includes("HK 没有字母 w"));
+for (const t of ["[HK] Vajra ||", "gaxa", "[IAST] kSa ||"]) assert.strictEqual(I.describeLettersLeft([t], "iast", D), "", t); // V comes out as v, prose is not converted
+assert.ok(I.checkInput("kSa gaxa", "iast").text.includes("没有字母 x"));
+// Z has no value in HK or SLP1, so both read these words alike
+for (const t of ["Ziva", "Zabda ||", "oṃ Ziva"]) assert.ok(/「Z[a-z]+」像是普通键盘（HK）写法.*没有字母 Z/.test(I.checkInput(t, "iast").text), t);
+// No text makes a check fail, and no letters stay among the aksharas without a notice
+{
+  const bits = [..."aAiIuUfFxXeEoOkKgGNcCjJYwWqQRtTdDnpPbBmyrlLvSzshMHVZ", "dh", "Z", "ziv", "Dar", "maR", "maN", "ṇ", "ā", "ṃ", "ｒ", "Ｒ", "\u0430", "ł", "\u0301", "~",
+    " ", " ", " ", " ||", " \u0965", "|", "1", ".", "`", "金", "[HK] ", "[IAST] ", "\n"];
+  let x = 29, seen = {}, silent = 0;
+  for (let k = 0; k < 60000; k++) {
+    let t = ["", "", "[HK] ", "[IAST] "][k % 4];
+    for (let i = 0; i < 2 + (k % 9); i++) t += bits[(x = (x * 16807) % 2147483647) % bits.length];
+    for (const s of ["iast", "hk", "slp1", "siddham"]) I.checkInput(t, s);
+    for (const mode of ["iast", "hk"]) {
+      const r = I.checkLectureLines(t, mode, D);
+      const lines = t.split("\n");
+      for (const kind of Object.keys(r)) if (r[kind].length) seen[kind] = (seen[kind] || 0) + 1;
+      for (const i of r.mixed) assert.ok(I.describeMixedLine(lines[i], mode, D).includes("分成两行"));
+      for (const i of r.slp1) assert.ok(I.asciiReadings(I.lineBody(lines[i]), I.isSetAsSanskrit(lines[i], mode, D)), JSON.stringify([lines[i], mode])); // ui.js shows both
+      if (r.doubts.length) I.describeLectureDoubts(r.doubts.map((i) => lines[i]));
+      const named = new Set([].concat(...["mixed", "hk", "slp1", "left", "doubts", "capitals"].map((kind) => r[kind])));
+      lines.forEach((ln, i) => {
+        if (named.has(i)) return;
+        silent++;
+        const rows = D.parseCollationText(ln, { romanInputScript: mode, hkToIast: I.hkToIast }).flatMap((b) => b.lines);
+        for (const row of rows) {
+          if ((row.track !== "siddham" && row.track !== "devanagari") || rows.length === 1) continue;
+          const plain = T.splitProtected(row.text).map((p) => (p.isProtected ? " " : p.text)).join("");
+          assert.ok(!/[\p{Script=Latin}\p{Lu}\p{Ll}]/u.test(plain), "letters without a notice: " + JSON.stringify([ln, mode, row.text]));
+        }
+      });
+    }
+  }
+  assert.ok(silent > 20000 && ["mixed", "hk", "slp1", "left", "doubts", "capitals", "plain"].every((kind) => seen[kind] > 50), JSON.stringify([silent, seen]));
+}
 // Letters are named for the scheme the line is read in: x is ḷ in SLP1
 assert.deepStrictEqual([I.lettersLeftInLine("[IAST] kxpta ||", "hk"), I.lineScheme("[IAST] kxpta ||", "hk"), T.convertScript("kxpta", "slp1", "iast")], [["x"], "iast", "kḷpta"]);
 // Only the two tags are taken off: [1] belongs to the text

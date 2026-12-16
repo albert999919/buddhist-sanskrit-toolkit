@@ -496,6 +496,22 @@ def _find_paired_quote_positions(text: str) -> set[int]:
     return positions
 
 
+# Full-width Latin letters and bars typed through a Chinese IME, and the daṇḍas of Devanagari and Siddham
+_ROMAN_WIDTH = {c: c - 0xFEE0 for c in (*range(0xFF21, 0xFF3B), *range(0xFF41, 0xFF5B), 0xFF5C)} | {
+    0x0964: "|", 0x0965: "||", 0x115C2: "|", 0x115C3: "||"
+}
+
+
+def normalize_roman_width(text: str) -> str:
+    """Write full-width letters and bars, and daṇḍas, as they are typed in romanized text: ``vajｒa ॥`` is ``vajra ||``.
+
+    Code spans, URLs and Taishō citations stay as they are. ``convert_script`` does not do this by itself; whoever checks a
+    romanized text before converting it has to check and convert the same letters, so both start from here.
+    """
+    parts = _PROTECTED_SPAN_RE.split(text)  # every second part is a protected span
+    return "".join(part if i % 2 else part.translate(_ROMAN_WIDTH) for i, part in enumerate(parts))
+
+
 def tokenize(
     text: str,
     source_script: str,

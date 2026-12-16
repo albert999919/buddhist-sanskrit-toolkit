@@ -32,6 +32,10 @@
   const RE_DEVA = /[\u0904-\u0939\u0958-\u0961]/;
   const RE_SIDD = /[\u{11580}-\u{115AE}\u{115D8}-\u{115DB}]/u;
   const RE_LATIN = /\p{Script=Latin}/u;
+  // What must not stay among the aksharas: Latin letters and their marks, and cased letters of other kinds, which are easily
+  // taken for Latin ones (U+0430 is Cyrillic). Han characters have no case and may well stand in a line.
+  const RE_STRAY_LETTER = /[\p{Script=Latin}\p{Lu}\p{Ll}\p{Lt}\u0300-\u036f~]/u;
+  const RE_BAR = /[|\uff5c\u0964\u0965\u{115C2}\u{115C3}]/u; // bars and daṇḍas close a line of Sanskrit
   const RE_LEADING_BLANK = /^[\s\u200b-\u200d\u2060\ufeff]+/;
   const RE_LEADING_BLANK_OR_SIGN = /^[\s\u200b-\u200d\u2060\ufeff\u{115C1}]+/u;
   const RE_FIRST_SIDDHAM = /["'“‘(（「『]*[\u{11580}-\u{115AE}\u{115D8}-\u{115DB}]/u;
@@ -106,14 +110,6 @@
   function mapKey(key, scheme) {
     const map = scheme === "hk" ? IAST_KEY_TO_HK : scheme === "slp1" ? IAST_KEY_TO_SLP1 : null;
     return map && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : key;
-  }
-
-  /** Full-width Latin letters and bars typed through a Chinese IME, and Indic dandas, in roman input. */
-  function normalizeRomanWidth(text) {
-    return String(text)
-      .replace(/[\uFF21-\uFF3A\uFF41-\uFF5A\uFF5C]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-      .replace(/[\u0965\u{115C3}]/gu, "||")
-      .replace(/[\u0964\u{115C2}]/gu, "|");
   }
 
   function plainText(text) {
@@ -334,15 +330,15 @@
 
   /**
    * The words told by the capital at their head alone (Pala) that count after all: beside other SLP1 words, and in a line
-   * known to be Sanskrit, by its bars or because the caller says so; in neither case beside HK words or IAST letters.
+   * known to be Sanskrit, by its bars or because the caller says so; in neither case beside IAST letters.
    */
   function headWords(text, sanskrit) {
     if (!asciiWords(plainText(text)).some((w) => wordJudgement(w).headOnly)) return [];
     const found = cutLines(text).map((l) => {
       const plain = plainText(l.raw);
       const words = asciiWords(plain);
-      const speaks = (scheme) => words.some((w) => wordJudgement(w).only === scheme && !wordJudgement(w).headOnly);
-      if (RE_IAST_ONLY.test(plain) || speaks("hk") || !(sanskrit || plain.includes("|") || speaks("slp1"))) return [];
+      const besideSlp1 = words.some((w) => wordJudgement(w).only === "slp1" && !wordJudgement(w).headOnly);
+      if (RE_IAST_ONLY.test(plain) || !(sanskrit || RE_BAR.test(plain) || besideSlp1)) return [];
       return words.filter((w) => wordJudgement(w).headOnly);
     });
     return uniq([].concat(...found));
@@ -359,6 +355,12 @@
     const of = (scheme) => words.filter((w) => wordJudgement(w).only === scheme);
     return { hk: of("hk"), slp1: of("slp1").concat(headWords(text, sanskrit)) };
   }
+
+  /**
+   * True if the first letter of a word told by its capital alone has a value in HK. HK makes "ḍarma" of Darma and "ṅordon" of
+   * Gordon, which is wrong for a name as well, so there the word is asked about. As `_read_as_sanskrit` there.
+   */
+  const readAsSanskrit = (text) => asciiWords(plainText(text)).some((w) => /^[GJTD]/.test(w) && wordJudgement(w).headOnly);
 
   function readingFlaws(plain, scheme) {
     return asciiWords(plain).reduce((n, w) => n + wordJudgement(w)[scheme], 0);
@@ -476,7 +478,7 @@
    */
   function foreignWords(raw, scheme) {
     const other = scheme === "hk" ? "slp1" : "hk";
-    const found = schemeEvidence(raw);
+    const found = schemeEvidence(raw, scheme === "hk" && readAsSanskrit(raw));
     if (scheme === "slp1") found.hk = found.hk.filter((w) => T.convertScript(w, "hk", "iast") !== T.convertScript(joinDigraphs(w), "slp1", "iast"));
     if (!found[other].length) return null;
     return { word: found[other][0], other, found: found[scheme].length ? found : null };
@@ -604,7 +606,7 @@
   const readLines = (text, scheme) => cutLines(text).map(({ raw, sep }) => Object.assign(readLine(raw, scheme, false), { sep }));
 
   function hkToIast(text, tagged) {
-    const line = readLine(normalizeRomanWidth(text), "hk", Boolean(tagged));
+    const line = readLine(T.normalizeRomanWidth(text), "hk", Boolean(tagged));
     return T.convertScript(line.text, line.source, "iast");
   }
 
@@ -618,7 +620,7 @@
 
   /** True for a pasted IAST text that HK / SLP1 would misread in some lines, so that the scheme should change. */
   function needsIastMode(rawText, scheme) {
-    return (scheme === "hk" || scheme === "slp1") && linesUnlikeIast(readLines(normalizeRomanWidth(rawText), scheme)).length > 0;
+    return (scheme === "hk" || scheme === "slp1") && linesUnlikeIast(readLines(T.normalizeRomanWidth(rawText), scheme)).length > 0;
   }
 
   function hasSpecialLetters(text, scheme) {
@@ -661,7 +663,7 @@
     for (const part of T.splitProtected(text)) {
       if (part.isProtected) continue;
       for (const tok of T.tokenize(part.text, source, { preserveProtected: false })) {
-        if (tok.kind === "other" && RE_LATIN.test(tok.value)) out.push(tok.value);
+        if (tok.kind === "other" && RE_STRAY_LETTER.test(tok.value)) out.push(tok.value);
       }
     }
     return uniq(out);
@@ -702,7 +704,7 @@
    * An action either selects another input scheme or replaces the text.
    */
   function checkInput(rawText, source) {
-    const text = source === "devanagari" || source === "siddham" ? String(rawText) : normalizeRomanWidth(rawText);
+    const text = source === "devanagari" || source === "siddham" ? String(rawText) : T.normalizeRomanWidth(rawText);
     const plain = plainText(text);
     if (!plain.trim()) return null;
     const hasDeva = RE_DEVA.test(plain);
@@ -749,12 +751,13 @@
       if (mixture) return mixture;
       const both = asciiReadings(text);
       const inner = (plain.match(/[A-Za-zāīūṛṝḷḹṅñṭḍṇśṣṃḥ~]+/g) || []).filter((w) => RE_HK_INNER_CAP.test(w))[0];
-      const sample = cutWord(both ? both.word : inner);
+      const word = both ? both.word : inner || misreadWords(text)[0]; // Ziva reads alike in both until its Z is a small letter
+      const now = T.convertScript(T.convertScript(word, "iast", "devanagari"), "devanagari", "iast");
       return {
         level: "warn",
         text:
-          `「${sample}」像是普通键盘${both ? "" : "（HK）"}写法。IAST 不分大小写，照现在的输入方式会读成「${sample.toLowerCase()}」，` +
-          "长音与带点字母都会丢失。" + (both ? CHOOSE_READING : ""),
+          `「${cutWord(word)}」像是普通键盘${both ? "" : "（HK）"}写法。IAST 不分大小写，照现在的输入方式会读成「${cutWord(now)}」，` +
+          "长音与带点字母都会丢失。" + (both ? CHOOSE_READING : "") + staysText(unconvertedLetters(text, "iast"), "iast"),
         actions: RE_IAST_ONLY.test(plain) ? lineActions(text) : schemeActions(text),
       };
     }
@@ -784,6 +787,11 @@
       hits.slice(0, 6).map((h) => `${h.from} → ${h.to}`).join("，") +
       "。"
     );
+  }
+
+  /** For a notice about something else: the letters that stay as well if the text is left as it is. */
+  function staysText(letters, scheme) {
+    return letters.length ? `照现在的读法，${scheme.toUpperCase()} 没有字母 ${letters.slice(0, 8).join(" ")}，会原样留下。` : "";
   }
 
   function leftoverText(letters, source) {
@@ -945,12 +953,12 @@
   function convertForPage(rawText, source, options) {
     let res;
     if (source === "hk" || source === "slp1") {
-      const lines = readLines(normalizeRomanWidth(rawText).replace(RE_LEADING_BLANK, ""), source);
+      const lines = readLines(T.normalizeRomanWidth(rawText).replace(RE_LEADING_BLANK, ""), source);
       const parts = lines.map((l) => T.convertAll(l.text, l.source, {}));
       res = {};
       for (const script of T.SUPPORTED_SCRIPTS) res[script] = parts.map((r, i) => r[script] + lines[i].sep).join("");
     } else {
-      const text = source === "iast" ? normalizeRomanWidth(rawText) : String(rawText);
+      const text = source === "iast" ? T.normalizeRomanWidth(rawText) : String(rawText);
       res = T.convertAll(text.replace(source === "siddham" ? RE_LEADING_BLANK_OR_SIGN : RE_LEADING_BLANK, ""), source, {});
     }
     if (options && options.prependSiddhamSign && !res.siddham.includes(T.SIDDHAM_SIGN_INVOCATION)) {
@@ -979,11 +987,24 @@
 
   const RE_LINE_TAG = /^\s*\[(iast|hk)\]\s*/i;
 
+  /**
+   * A lecture line cut after its [IAST] or [HK]: `scheme` is "" without one, `rest` the text as it stands, `body` the letters
+   * as they are checked and converted. Other brackets belong to the text: [1].
+   */
+  function cutLine(line) {
+    const m = RE_LINE_TAG.exec(T.normalizeRomanWidth(line));
+    const tag = m ? line.slice(0, m[0].length) : "";
+    const rest = line.slice(tag.length);
+    return { tag, scheme: m ? m[1].toLowerCase() : "", rest, body: T.normalizeRomanWidth(rest) };
+  }
+
+  /** A lecture line without its tag, as it is read. */
+  const lineBody = (line) => cutLine(line).body;
+
   /** The letters of a lecture line after its tag, as `readLine` sees them. */
   function readLectureLine(line) {
-    const m = RE_LINE_TAG.exec(line);
-    const tag = m ? m[0] : "";
-    return { tag, read: readLine(normalizeRomanWidth(line.slice(tag.length)), "hk", Boolean(m)) };
+    const { tag, body } = cutLine(line);
+    return { tag, read: readLine(body, "hk", Boolean(tag)) };
   }
 
   /**
@@ -1002,12 +1023,11 @@
     const lines = text.split("\n");
     const tracks = lines.map((ln) => Docx.trackOfLine(ln, { romanInputScript: mode, hkToIast }));
     const isRoman = (i) => tracks[i] === "iast" || tracks[i] === "prose";
-    const besideIast = mode === "hk" && lines.some((ln, i) => isRoman(i) && !RE_LINE_TAG.test(ln) && RE_IAST_ONLY.test(plainText(ln)));
+    const besideIast = mode === "hk" && lines.some((ln, i) => isRoman(i) && !cutLine(ln).tag && RE_IAST_ONLY.test(plainText(ln)));
     lines.forEach((ln, i) => {
       if (!isRoman(i)) return;
-      const m = RE_LINE_TAG.exec(ln);
-      const body = lineBody(ln);
-      const scheme = m ? m[1].toLowerCase() : mode;
+      const { tag, body } = cutLine(ln);
+      const scheme = lineScheme(ln, mode);
       const prose = tracks[i] === "prose";
       const untagged = prose && Docx.isUntaggedLatinLine(ln, mode);
       const ascii = scheme === "iast" && looksAscii(body, known(ln));
@@ -1026,7 +1046,7 @@
         out.plain.push(i);
       } else {
         const read = scheme === "hk" ? readLectureLine(ln).read : { doubts: [], slips: false };
-        if (read.doubts.length && (read.hasIast || (besideIast && !m))) out.doubts.push(i);
+        if (read.doubts.length && (read.hasIast || (besideIast && !tag))) out.doubts.push(i);
         else if (read.slips) out.capitals.push(i);
         else if (lettersLeftInLine(ln, mode).length) out.left.push(i);
       }
@@ -1035,15 +1055,16 @@
   }
 
   /**
-   * True if a lecture line is known to be Sanskrit before its words are judged: it has a tag, or it is converted as IAST. With
-   * HK selected for the page an untagged line is converted whenever a capital in it has a value, so that tells nothing: Gordon.
+   * True if a lecture line is set as Sanskrit, so that every word of it is converted: it has a tag, bars, IAST letters or the
+   * like. With HK selected for the page a capital that has a value there is enough, also that of a name: Gordon.
    */
-  function isSetAsSanskrit(line, mode, Docx) {
-    return RE_LINE_TAG.test(line) || (mode !== "hk" && Docx.trackOfLine(line, { romanInputScript: mode, hkToIast }) === "iast");
-  }
+  const isSetAsSanskrit = (line, mode, Docx) => Docx.trackOfLine(line, { romanInputScript: mode, hkToIast }) === "iast";
 
-  /** A lecture line without its [IAST] or [HK]. Other brackets belong to the text: [1]. */
-  const lineBody = (line) => line.replace(RE_LINE_TAG, "");
+  /** True if a line is asked about for nothing but capitals at the head of its words, so that it may as well be English. */
+  function mayBeName(line, mode, Docx) {
+    const found = schemeEvidence(lineBody(line), isSetAsSanskrit(line, mode, Docx));
+    return !found.hk.length && found.slp1.length > 0 && found.slp1.every((w) => wordJudgement(w).headOnly);
+  }
 
   /** The scheme that the words of a lecture line speak for: "hk", "slp1", "" if they do not tell, "any" if it makes no difference. */
   function lineLean(line, sanskrit) {
@@ -1054,19 +1075,27 @@
 
   /** The scheme a lecture line is read in: that of its tag, or else the one selected for the page. */
   function lineScheme(line, mode) {
-    const m = RE_LINE_TAG.exec(line);
-    return m ? m[1].toLowerCase() : mode;
+    return cutLine(line).scheme || mode;
   }
 
   /** Letters of a lecture line that the scheme it is read in does not have, and that stay as they are: x in IAST. */
   function lettersLeftInLine(line, mode) {
     const { read } = readLectureLine(line);
-    return lineScheme(line, mode) === "hk" ? unconvertedLetters(read.text, read.source) : unconvertedLetters(read.raw, "iast");
+    // The lines are converted from their IAST, where the V of "Vajra" is none of them
+    return unconvertedLetters(lineScheme(line, mode) === "hk" ? T.convertScript(read.text, read.source, "iast") : read.raw, "iast");
   }
 
-  function describeMixedLine(line, mode) {
+  /** The letters that stay if these lines are left as they are, in words, "" if there are none. Prose is not converted. */
+  function describeLettersLeft(lines, mode, Docx) {
+    const left = lines.map((ln) => (isSetAsSanskrit(ln, mode, Docx) ? lettersLeftInLine(ln, mode) : []));
+    const schemes = uniq(lines.filter((_ln, i) => left[i].length).map((ln) => lineScheme(ln, mode)));
+    return schemes.map((s) => staysText(uniq([].concat(...left.filter((_l, i) => lineScheme(lines[i], mode) === s))), s)).join("");
+  }
+
+  function describeMixedLine(line, mode, Docx) {
     const ways = lineScheme(line, mode) === "hk" ? "若确是 HK 写法，可以不改。" : "若确是 HK 写法，请自己在行首标上 [HK]。";
-    return mixedLineText("这一行", schemeEvidence(lineBody(line)), ways);
+    const found = schemeEvidence(lineBody(line), isSetAsSanskrit(line, mode, Docx));
+    return mixedLineText("", found, ways) + describeLettersLeft([line], mode, Docx);
   }
 
   function describeLectureDoubts(lines) {
@@ -1079,24 +1108,23 @@
   }
 
   function tagLine(line, tag) {
-    return `[${tag}] ` + lineBody(line).trim();
+    return `[${tag}] ` + cutLine(line).rest.trim();
   }
 
   /** A lecture line written out in IAST, its letters read as SLP1. */
   function slp1LineToIast(line) {
-    return tagLine(rewriteInIast(normalizeRomanWidth(lineBody(line)), "slp1"), "IAST");
+    return tagLine(rewriteInIast(lineBody(line), "slp1"), "IAST");
   }
 
   function lowerLineCapitals(line) {
-    const m = RE_LINE_TAG.exec(line);
-    const tag = m ? m[0] : "";
-    return tag + lowerCapitals(line.slice(tag.length), "hk");
+    const { tag, body } = cutLine(line);
+    return tag + lowerCapitals(body, "hk");
   }
 
   return {
     SCRIPT_LABEL,
     mapKey,
-    normalizeRomanWidth,
+    normalizeRomanWidth: T.normalizeRomanWidth,
     COMMON_WORD_PARTS: RE_COMMON.source,
     HEAD_WORDS: RE_HEAD_WORD.source,
     ENGLISH_WORDS: RE_ENGLISH.source,
@@ -1113,10 +1141,12 @@
     outputLines,
     checkLectureLines,
     isSetAsSanskrit,
+    mayBeName,
     lineBody,
     lineScheme,
     lineLean,
     lettersLeftInLine,
+    describeLettersLeft,
     describeMixedLine,
     describeLectureDoubts,
     settleLectureLine,

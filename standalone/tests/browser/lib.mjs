@@ -21,9 +21,11 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     BROWSERS[browser],
     [`--user-data-dir=${path.join(home, "profile")}`, `--remote-debugging-port=${port}`, "--no-first-run",
       "--no-default-browser-check", "--disable-component-update",
+      // Even an empty profile comes with extensions of the maker, whose errors would be taken for those of the page.
+      "--disable-extensions",
       // Without these a window that happens to be covered by another one gets its timers slowed to once a second.
       "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-      // BST_HEADLESS=1 runs without a window, for machines without a screen.
+      // BST_HEADLESS=1 runs without a window, for machines without a screen or with somebody at work, who may minimize it.
       ...(process.env.BST_HEADLESS ? ["--headless=new"] : []),
       `--window-size=${width},${height}`, "about:blank"],
     { stdio: "ignore" }
@@ -77,15 +79,28 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     for (const type of ["mousePressed", "mouseReleased"])
       await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: count });
   };
-  /** Real mouse click on the first visible element that matches. Returns false when there is none. */
+  const misses = [];
+  /**
+   * Real mouse click on the first visible element that matches. Returns false when there is none. On a busy computer the click
+   * may arrive late, so it is waited for. One that never arrives is listed in `misses` and made again; one that did is not.
+   * In a text box Edge does not always send "click" after the button comes up, though the box has the focus.
+   */
   const click = async (selector, wait = 500) => {
-    const box = await ev(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => x.getClientRects().length);
-      if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    if (!box) return false;
-    await sleep(120);
-    await clickAt(box[0], box[1]);
-    await sleep(wait);
-    return true;
+    for (let i = 0; i < 3; i++) {
+      const box = await ev(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => x.getClientRects().length);
+        if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect();
+        window.__landed = e.disabled; e.addEventListener(e.matches("textarea, input") ? "mouseup" : "click", () => { window.__landed = true; }, { capture: true, once: true });
+        return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      if (!box) return false;
+      await sleep(120);
+      await clickAt(box[0], box[1]);
+      if (await until("window.__landed !== false", 3000)) {
+        await sleep(wait);
+        return true;
+      }
+      misses.push(selector + " <- " + (await ev(`((e) => (e ? e.outerHTML.slice(0, 80) : "nothing"))(document.elementFromPoint(${box}))`)));
+    }
+    throw new Error("the mouse never reached its target: " + misses.at(-1));
   };
   const type = (text) => send("Input.insertText", { text });
   /** Select everything in a text box with the mouse and keyboard, then type over it. */
@@ -94,6 +109,7 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     await ev(`document.querySelector(${JSON.stringify(selector)}).select()`);
     if (text) await type(text);
     else for (const t of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t, key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+    if (!(await until(`document.querySelector(${JSON.stringify(selector)}).value === ${JSON.stringify(text)}`, 3000))) misses.push("typing into " + selector);
     await sleep(150);
   };
   const choose = (selector, value) =>
@@ -128,5 +144,5 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     try { child.kill(); } catch { /* gone */ }
     try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still locked: leave it in temp */ }
   };
-  return { send, ev, allowClipboardRead, open, click, type, retype, choose, val, txt, until, files, newFile, shot, close, requests, exceptions, downloads };
+  return { send, ev, allowClipboardRead, open, click, type, retype, choose, val, txt, until, files, newFile, shot, close, requests, exceptions, misses, downloads };
 }

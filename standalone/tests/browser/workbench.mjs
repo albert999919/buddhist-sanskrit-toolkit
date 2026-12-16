@@ -20,10 +20,16 @@ const b = await launch({
   preload: `window.__hold = []; window.__gates = []; window.__open = 0; const f = window.fetch;
     window.fetch = async (...a) => { const hold = window.__hold.shift(); window.__open++;
       try { const r = await f(...a); await r.clone().arrayBuffer(); if (hold) await new Promise((go) => window.__gates.push(go)); return r; }
-      finally { window.__open--; } };`,
+      catch (e) { window.__lost = [...(window.__lost || []), String(e)]; throw e; } finally { window.__open--; } };`,
 });
 const guard = async (name, fn) => {
-  try { await b.open(url); await fn(); } catch (e) { ok(name, false, e.stack); }
+  try { await b.open(url); await fn(); } catch (e) {
+    ok(name, false, e.stack);
+    // What the page showed at that moment, to tell a fault of the page from one of the test
+    console.log("      " + (await b.ev(`JSON.stringify({ lost: window.__lost, open: window.__open, held: window.__gates.length, focus: document.activeElement.id,
+      now: ["tr-source", "tr-input", "tm-input"].map((id) => document.getElementById(id).value.slice(0, 60)),
+      shown: ["tr-results", "tm-export-docx", "tm-export-html"].map((id) => document.getElementById(id).textContent.trim().slice(0, 160)) })`)));
+  }
 };
 const CONVERT = '[onclick="runTranslit()"]';
 const WORD = '[onclick*="downloadExport(\'docx\')"]';
@@ -69,6 +75,15 @@ await guard("both readings", async () => {
   ok("选 HK 后读对", (await iast()) === "oṃ maṇipadme hūṃ", await iast());
   await ask("hk", "oM maRipadme hUM");
   ok("HK 档贴入 SLP1 也提醒", (await offered()).startsWith("slp1"), await offered());
+});
+
+await guard("width", async () => {
+  await ask("iast", "vajｒa ॥");
+  ok("第 1 页的全角字母与杖号照平常写法读", (await iast()) === "vajra ||" && (await b.txt("#out-sidd")).endsWith("𑖪𑖕𑖿𑖨 𑗃"), (await iast()) + " " + (await b.txt("#out-sidd")));
+  await ask("hk", "maＲi");
+  ok("全角的 Ｒ 也照样发问", (await offered()) === "slp1" && (await b.txt("#tr-ask")).includes("maṇi"), await b.txt("#tr-results"));
+  await ask("hk", "Darma ziva");
+  ok("词首大写的 SLP1 词在 HK 词旁，报混写", (await offered()) === "" && /ziva 像 Harvard-Kyoto.*Darma 像 SLP1/.test(await b.txt("#tr-ask")), await b.txt("#tr-results"));
 });
 
 await guard("changed text", async () => {
@@ -268,7 +283,9 @@ await guard("export", async () => {
 
   // A line that would come out with Latin letters between the aksharas is never exported without a question
   for (const [t, word] of [["[HK] phaT ||\n\nPaw ||", "phaṭ"], ["[HK] phaT ||\n\n[HK] Paw ||", "phaṭ"], ["oṃ ziva ||", "śiva"], ["[IAST] gaxa ||", "IAST 没有字母 x"],
-    ["(Paw) ||", "phaṭ"], ["1. Paw ||", "phaṭ"], ["\u0965 kSa ||", "kṣa"], ["[HK] phaT ||\n\n1. oM maNipadme hUM ||", "maṇipadme"]]) {
+    ["(Paw) ||", "phaṭ"], ["1. Paw ||", "phaṭ"], ["\u0965 kSa ||", "kṣa"], ["[HK] phaT ||\n\n1. oM maNipadme hUM ||", "maṇipadme"],
+    ["[IAST] kSa gaxa ||", "IAST 没有的字母 x 会原样留在梵字里"], ["[HK] oṃ ziva Paw ||", "没有的字母 w 会原样留在梵字里"], ["[HK] maＲi ||", "maṇi"], ["[HK] Darma ॥", "dharma"],
+    ["[HK] Darma ziva ||", "请分成两行"], ["[IAST] v\u0430jra ||", "没有字母 \u0430"]]) {
     await b.retype("#tm-title", "残留");
     await b.retype("#tm-input", t);
     before = b.files();
@@ -279,6 +296,11 @@ await guard("export", async () => {
   await b.retype("#tm-input", "[HK] phaT ||\n\n[IAST] phaṭ ||");
   const clean = await save(WORD);
   ok("两行都改正后不再发问，天城体、悉昙各行不夹拉丁字母", sameRows(bodyRows(clean), [...PHAT, ...PHAT]), clean);
+  await b.retype("#tm-title", "全角");
+  await b.retype("#tm-input", "[IAST] vajｒa ||\n\nｖajra ॥\n\n[ZH] ｖajra ॥");
+  const wide = await save(WORD);
+  const VAJRA = ["𑖪𑖕𑖿𑖨 𑗃", "वज्र ॥", "vajra ||"];
+  ok("全角字母与杖号照平常写法转写，普通文句照原字印", sameRows(bodyRows(wide), [...VAJRA, ...VAJRA, "ｖajra ॥"]), wide);
   await b.retype("#tm-title", "编号与英文");
   await b.retype("#tm-input", "[HK] 1. (phaT) ||\n\nCrystal Palace\n\nPali Text Society");
   const numbered = await save(WORD);
@@ -366,5 +388,6 @@ await guard("export", async () => {
 });
 
 await b.close();
+if (b.misses.length) console.log("clicked again after a miss: " + b.misses.join(" ; "));
 console.log(`\n${pass} passed, ${failed.length} failed${failed.length ? ": " + failed.join("; ") : ""}`);
 process.exit(failed.length ? 1 : 0);
