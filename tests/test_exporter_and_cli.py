@@ -107,6 +107,37 @@ class TestExporterWebAndCLI(unittest.TestCase):
         self.assertEqual([(c.line, c.selected, c.suggested) for c in found],
                          [(2, "iast", "hk"), (3, "iast", "hk"), (4, "hk", "iast"), (5, "iast", "hk")])
 
+    def test_untagged_mantras_and_slp1_lines_are_reported(self) -> None:
+        light = "oM amogha vairocana mahAmudrA maNipadma jvala pravarttaya hUM"
+        for text in ("a vi ra hUM khaM", light):
+            for tail in ("", " ||"):
+                with self.subTest(text=text + tail):
+                    self.assertEqual([c.suggested for c in find_collation_conflicts(text + tail)], ["hk"])
+                    self.assertEqual(find_collation_conflicts(f"[HK] {text}{tail}"), [])
+        self.assertEqual([c.suggested for c in find_collation_conflicts("[HK] oM maRipadme hUM\n[IAST] oM maRipadme hUM")],
+                         ["slp1", "slp1"])
+        for text in ("The HUM syllable and the pH value", "See OpenXML, macOS and the README"):
+            self.assertEqual(find_collation_conflicts(text), [], text)
+
+    def test_docx_opens_outside_compatibility_mode_with_the_font_named(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "draft.md", Path(tmp) / "out.docx"
+            src.write_text("[HK] oM maNipadme hUM", encoding="utf-8")
+            for extra, font in (([], "Noto Serif Devanagari"), (["--deva-font", "Nirmala UI"], "Nirmala UI"),
+                                (["--deva-font", 'A"<&B'], "A&quot;&lt;&amp;B")):
+                self.assertEqual(main(["export", "-f", str(src), "-o", str(out), *extra]), 0)
+                with zipfile.ZipFile(out) as zf:
+                    names = zf.namelist()
+                    self.assertEqual(len(names), len(set(names)))
+                    parts = {n: zf.read(n).decode("utf-8") for n in names}
+                for xml in parts.values():
+                    ET.fromstring(xml)
+                self.assertIn('w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"',
+                              parts["word/settings.xml"])
+                self.assertIn("/word/settings.xml", parts["[Content_Types].xml"])
+                self.assertIn("settings.xml", parts["word/_rels/document.xml.rels"])
+                self.assertIn(f'w:cs="{font}"', parts["word/document.xml"])
+
     def test_cli_warns_on_stderr_and_keeps_stdout_and_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.txt"
@@ -240,6 +271,20 @@ class TestExporterWebAndCLI(unittest.TestCase):
             self.assertEqual(ask("/api/export-check", {"text": "oM hUM ||"})["conflict_total"], 1)
             many = ask("/api/translit", {"text": "hūṃ\n" * 30, "source": "hk"})
             self.assertEqual((many["conflict_total"], len(many["conflicts"])), (30, 8))
+            # The schemes to choose from, and whether one of them fits the whole text
+            for text, source, offers in (
+                ("oM maRipadme hUM", "iast", [("slp1", True), ("hk", True)]),
+                ("oM maNipadme hUM", "iast", [("hk", True), ("slp1", True)]),
+                ("oṃ maṇipadme hūṃ\noM maNipadme hUM", "iast", [("hk", False), ("slp1", False)]),
+                ("oṃ maṇipadme hūṃ", "hk", [("iast", True)]),
+                ("oṃ maṇipadme hūṃ\noM maNipadme hUM", "hk", [("iast", False)]),
+                ("oM maRipadme hUM\nkSa jJa", "iast", [("slp1", False), ("hk", False)]),
+                ("oM maRipadme hUM\nkSa jJa", "slp1", [("hk", False)]),
+                ("oM maRipadme hUM\nhUM", "hk", [("slp1", True)]),
+                ("oM maNipadme hUM", "hk", []),
+            ):
+                data = ask("/api/translit", {"text": text, "source": source})
+                self.assertEqual([(s["scheme"], s["fits_all"]) for s in data["schemes"]], offers, (text, source))
             meter = ask("/api/meter", {"text": "tArakA timiraM dIpo mAyAvazyAya budbudam |", "source_script": "iast"})
             self.assertIn("Harvard-Kyoto", meter["collation_warnings_zh"][0])
 

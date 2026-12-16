@@ -1,4 +1,6 @@
 include LICENSE
+include .gitignore
+include .gitattributes
 include README.md
 include README.zh-CN.md
 include CHANGELOG.md

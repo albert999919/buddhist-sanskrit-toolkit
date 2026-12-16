@@ -8,9 +8,10 @@ import { pathToFileURL } from "node:url";
 
 export { sleep, fs, path };
 
+const WINDOWS = process.platform === "win32";
 export const BROWSERS = {
-  chrome: "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  edge: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  chrome: WINDOWS ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "google-chrome",
+  edge: WINDOWS ? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" : "microsoft-edge",
 };
 
 export async function launch({ browser = "chrome", port = 9391, preload = "", width = 1280, height = 1000 } = {}) {
@@ -23,6 +24,8 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
       "--no-default-browser-check", "--disable-component-update",
       // Without these a window that happens to be covered by another one gets its timers slowed to once a second.
       "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+      // BST_HEADLESS=1 runs without a window, for machines without a screen.
+      ...(process.env.BST_HEADLESS ? ["--headless=new"] : []),
       `--window-size=${width},${height}`, "about:blank"],
     { stdio: "ignore" }
   );
@@ -65,8 +68,8 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
   // The page gets no extra permission. Tests call this only to read the clipboard back.
   const allowClipboardRead = () => send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
-  const open = async (file) => {
-    await send("Page.navigate", { url: pathToFileURL(file).href });
+  const open = async (page) => {
+    await send("Page.navigate", { url: /^https?:/.test(page) ? page : pathToFileURL(page).href });
     await sleep(1300);
     await send("Page.bringToFront");
   };

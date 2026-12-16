@@ -10,7 +10,7 @@
 
 ## Just Want to Use It? Download the Standalone Page
 
-**[Download bst-standalone.zip](https://github.com/albert999919/buddhist-sanskrit-toolkit/releases/download/v0.1.4/bst-standalone.zip)** (about 210 KB, for desktop computers; the interface is in Chinese)
+**[Download bst-standalone.zip](https://github.com/albert999919/buddhist-sanskrit-toolkit/releases/download/v0.1.5/bst-standalone.zip)** (about 210 KB, for desktop computers; the interface is in Chinese)
 
 1. Extract the whole ZIP.
 2. Double-click `梵典津梁_双击即用版.html`. It opens in your browser.
@@ -122,13 +122,13 @@ matches = audit_terminology("於壇城中結大手印，禮敬金剛上師。")
 - **Latin / IAST**: `Times New Roman` (pre-installed on Windows and macOS)
 - **Chinese (CJK)**: `SimSun` / 宋体 (pre-installed on Windows)
 - **Unicode Siddham (`U+11580..U+115FF`)**: Install [Noto Sans Siddham](https://fonts.google.com/noto/specimen/Noto+Sans+Siddham) so Word and browsers render Siddham conjunct ligatures rather than placeholder boxes or wrongly stacked letters. "复制到 Word" (copy for Word) in the workbench carries this font name; plain-text copies do not.
-- **Devanāgarī (`U+0900..U+097F`)**: Install [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari) (HTML view automatically falls back to Windows `Nirmala UI` if Noto is absent).
+- **Devanāgarī (`U+0900..U+097F`)**: Install [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari) (HTML view automatically falls back to Windows `Nirmala UI` if Noto is absent). Word replaces a missing font with one of its own choice; for a `.docx` that will be read on computers without Noto, export with `--deva-font "Nirmala UI"`, which comes with Windows. The workbench offers the same choice and starts with Nirmala UI.
 
 ## Known Limitations & Encoding Conventions
 
 1. **Canonical Round-Trip Scope**: Round-trip equivalence holds for lowercase canonical Sanskrit orthography across IAST, Devanāgarī, Siddham, and SLP1. Uppercase IAST folds to lowercase on round-trip (`Buddha` → `buddha`); Devanāgarī `ॐ` (`U+0950`) normalizes to `oṃ` (`ओं`); Siddham alternate vowel glyphs (`U+115D8..U+115DD`) normalize to standard codepoints; ISO 15919 inputs (`r̥`, `ē`, `ō`) normalize one-way to IAST; Harvard-Kyoto (`hk`) has an inherent ambiguity between consonant `l` + vocalic `R` (`ṛ`) and vocalic `lR` (`ḷ`) after consonants.
 2. **Inline English Prose in `convert_script` and `--fix-sandhi`**: `convert_script` protects backtick code spans, URLs, and Taishō citations (`T08n0251`), while unquoted plain Latin annotations on a Sanskrit line will be mapped phonetically (wrap inline English notes in backticks `` `...` `` to protect them). `bst lint` is prose-safe by default; the opt-in `--fix-sandhi` flag is intended for pure Sanskrit text lines.
-3. **Wrong Input Scheme**: The converter does not guess; letters unknown to the selected scheme pass through unchanged. When text read as HK or SLP1 contains IAST letters, or text read as IAST looks like HK, the workbench lists those lines and asks before converting, while `bst convert`, `bst meter` and `bst export` only warn on stderr (output and exit code stay the same). Convert mixed text separately, or use the standalone page. In export drafts, Harvard-Kyoto lines need the `[HK]` tag.
+3. **Wrong Input Scheme**: The converter does not guess; letters unknown to the selected scheme pass through unchanged. When text read as HK or SLP1 contains IAST letters, or text read as IAST looks like HK or SLP1, the workbench lists those lines and asks before converting, while `bst convert`, `bst meter` and `bst export` only warn on stderr (output and exit code stay the same). Convert mixed text separately, or use the standalone page. HK and SLP1 share most letters but read them differently (`R` is `ṛ` in HK and `ṇ` in SLP1), so the warning shows both readings where they differ, the likelier one first; the choice is yours. In export drafts, Harvard-Kyoto lines need the `[HK]` tag, and SLP1 lines must be converted to IAST first.
 4. **Hiatus Disambiguation (`aï` / `aü`)**: Adjacent independent vowels `a + i` and `a + u` in Devanāgarī/Siddham (e.g., `प्रउग`, `अइ`) render to IAST with diaeresis (`praüga`, `aï`) and to HK with colon (`pra:uga`, `a:i`) so they do not collapse into diphthongs `ai`/`au` on round-trip.
 5. **Unicode Siddham Vocalic `ḷ` / `ḹ` Convention**: Codepoints `U+115B6` and `U+115B7` are unassigned in the Unicode Siddham block. Post-consonantal vocalic `ḷ`/`ḹ` (e.g., `kḷpta`) are encoded via `SIDDHAM SIGN VIRAMA (U+115BF)` + independent `SIDDHAM LETTER VOCALIC L/LL (U+11588/U+11589)`.
 6. **Vedic Accents & Rare Signs**: Vedic pitch accents (*udātta*, *anudātta*, *svarita*), *jihvāmūlīya*, and *upadhmānīya* are outside the current classical/Buddhist Sanskrit phoneme table and pass through unchanged.

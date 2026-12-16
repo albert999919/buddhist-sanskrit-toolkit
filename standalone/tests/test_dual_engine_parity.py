@@ -4,11 +4,12 @@
    1,089 two-consonant clusters, 500 random phrases, and 30,000 random strings of letters, quotes and punctuation.
    The number of cases actually run is printed.
 2. Lecture parsing and font segmentation on 600 random lectures.
-3. The generated .docx: well-formed parts, one font in all four slots, embedded font restored byte for byte.
-4. Character and wording boundary of every text file in this project and in a fresh build of the deliverable.
+3. The HK / SLP1 judgement behind the warnings of both programs, on 6,000 romanized lines.
+4. The generated .docx: well-formed parts, one font in all four slots, embedded font restored byte for byte.
+5. Character and wording boundary of every text file in this project and in a fresh build of the deliverable.
 
 Registered differences (the page is meant to differ from the Python package here):
-- Devanāgarī is bound to Nirmala UI instead of Noto Serif Devanagari;
+- Devanāgarī is bound to Nirmala UI; the Python package names Noto Serif Devanagari unless told otherwise;
 - in HK lectures a line with English words ("The Heart Sutra") stays ordinary text.
 On top of the engine the page applies rules of its own (src/input_check.js, checked by test_modules.js): IAST found in
 HK / SLP1 input is read as IAST, empty lines at the start are dropped, and the opening sign stands before the first
@@ -35,7 +36,7 @@ sys.path[:0] = [str(PY_TOOLKIT_SRC), str(PROJECT_ROOT)]
 
 import build  # noqa: E402
 import buddhist_sanskrit_toolkit  # noqa: E402
-from buddhist_sanskrit_toolkit import __version__ as PY_VERSION  # noqa: E402
+from buddhist_sanskrit_toolkit import __version__ as PY_VERSION, scheme_check  # noqa: E402
 from buddhist_sanskrit_toolkit.exporter import parse_collation_text, segment_by_script  # noqa: E402
 from buddhist_sanskrit_toolkit.translit import (  # noqa: E402
     CANDRABINDU_IAST,
@@ -178,7 +179,9 @@ def build_random_cases(count: int = 30000) -> list[tuple[str, str, str, bool, bo
         text = "".join(rng.choices(letters + marks, k=rng.randint(2, 12)))
         if rng.random() < 0.1:
             at = rng.randint(0, len(text))
-            text = text[:at] + rng.choice(["T08n0251", "T20n1050a", "T18p0188c17", "T08n02512"]) + text[at:]
+            text = text[:at] + rng.choice([
+                "T08n0251", "T20n1050a", "T18p0188c17", "T08n02512", "T08n0251_p0848c21", "T18n0861_001",
+                "T39p0626a11-12", "T18p0188c29-0189a02", "T18p0188c17-a02", "T08n0251_0001", "T08n0251_p0848c21x"]) + text[at:]
         src = rng.choice(["iast", "hk", "slp1"])
         out.append((text, src, rng.choice(SUPPORTED_SCRIPTS), rng.random() < 0.2, rng.random() < 0.2, True))
     return out
@@ -194,11 +197,43 @@ def build_lectures(count: int = 600) -> list[str]:
     return ["\n".join(rng.choices(lines, k=rng.randint(1, 14))) for _ in range(count)]
 
 
-def run_node_batch(cases: list, lectures: list[str], out_docx_path: Path) -> dict:
+def build_scheme_lines(count: int = 6000) -> list[str]:
+    """Romanized lines: regular words in each ASCII scheme, the same words with letters changed, English, citations."""
+    rng = random.Random(15)
+    out = [
+        "oM maRipadme hUM", "oM amoGa vErocana mahAmudrA maRipadma jvala pravarttaya hUM", "oM maNipadme hUM ||",
+        "a vi ra hUM khaM", "kSa", "jJa", "prajYA", "kfta", "satisfy", "OpenXML macOS McDonald", "OM MANI PADME HUM",
+    ]
+    extra = ["The", "Heart", "Sutra", "OpenXML", "T08n0251", "T18p0188c17-18", "||", ".", "1.2", "maNi", "XII"]
+    letters = "aAiIuUfRNGYJSzwWqQKCTDPBMHEOeo"
+    for _ in range(count):
+        line = " ".join(
+            "".join(rng.choice(CONSONANTS_CANONICAL) + rng.choice(VOWELS_CANONICAL) for _ in range(rng.randint(1, 4)))
+            + rng.choice(["", "", "ṃ", "ḥ"])
+            for _ in range(rng.randint(1, 5))
+        )
+        text = convert_script(line, "iast", rng.choice(["hk", "slp1"]))
+        if rng.random() < 0.3:
+            text = "".join(rng.choice(letters) if c.isalpha() and rng.random() < 0.15 else c for c in text)
+        if rng.random() < 0.3:
+            text = " ".join(rng.sample([*text.split(), rng.choice(extra)], k=len(text.split()) + 1))
+        out.append(text)
+    return out
+
+
+def python_readings(line: str) -> list:
+    """What both programs must agree on: the faults counted in each reading, and the order in which they are offered."""
+    plain = scheme_check._blank_protected_spans(line)
+    order = [scheme for scheme, _ in scheme_check.ascii_readings(plain)]
+    return [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1"), order]
+
+
+def run_node_batch(cases: list, lectures: list[str], scheme_lines: list[str], out_docx_path: Path) -> dict:
     node_runner = f"""
 const fs = require("fs");
 const translit = require({json.dumps((PROJECT_ROOT / "src" / "translit.js").as_posix())});
 const docxExp = require({json.dumps((PROJECT_ROOT / "src" / "docx_export.js").as_posix())});
+const check = require({json.dumps((PROJECT_ROOT / "src" / "input_check.js").as_posix())});
 
 async function main() {{
   const payload = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -241,13 +276,17 @@ async function main() {{
   const lectures = payload.lectures.map((t, i) => docxExp.parseCollationText(t, {{
     autoDevanagari: true, autoSiddham: true, prependSiddhamSign: i % 2 === 1 }}));
   const segs = payload.lectures.map((t) => docxExp.segmentByScript(t));
-  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs }}));
+  const readings = payload.schemeLines.map((t) => {{
+    const r = check.asciiReadings(t);
+    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"]];
+  }});
+  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings }}));
 }}
 main().catch((e) => {{ console.error(e); process.exit(1); }});
 """
     proc = subprocess.run(
         ["node", "-e", node_runner],
-        input=json.dumps({"cases": cases, "lectures": lectures, "outDocx": out_docx_path.as_posix()}),
+        input=json.dumps({"cases": cases, "lectures": lectures, "schemeLines": scheme_lines, "outDocx": out_docx_path.as_posix()}),
         text=True,
         encoding="utf-8",
         capture_output=True,
@@ -347,11 +386,12 @@ def verify_codepoint_and_term_boundaries(dist_dir: Path) -> None:
 def main() -> None:
     cases = build_cases() + build_random_cases()
     lectures = build_lectures()
+    scheme_lines = build_scheme_lines()
     print(f"Prepared {len(cases):,} transliteration parity cases. Running Node vs Python v{PY_VERSION}...")
 
     tmp_docx = HERE / "_tmp_parity_check.docx"
     try:
-        node_out = run_node_batch(cases, lectures, tmp_docx)
+        node_out = run_node_batch(cases, lectures, scheme_lines, tmp_docx)
         js_results = node_out["results"]
         assert len(js_results) == len(cases)
 
@@ -412,6 +452,13 @@ def main() -> None:
             assert js_blocks == py_blocks, f"Lecture differs: {text!r}"
             assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
         print(f"PASS: {len(lectures)} random lectures parsed and segmented identically.")
+
+        orders = set()
+        for line, js in zip(scheme_lines, node_out["readings"], strict=True):
+            assert js == python_readings(line), f"HK/SLP1 judgement differs: {line!r}\n  PY={python_readings(line)}\n  JS={js}"
+            orders.add(tuple(js[2]))
+        assert orders == {("hk",), ("hk", "slp1"), ("slp1", "hk")}, orders
+        print(f"PASS: {len(scheme_lines)} HK/SLP1 lines judged and ordered identically.")
 
         verify_docx_and_odttf(tmp_docx)
         print(

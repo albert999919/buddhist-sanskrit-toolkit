@@ -615,7 +615,7 @@
       writeU16LE(lv, 6, 0x0800); // UTF-8 filename flag
       writeU16LE(lv, 8, method);
       writeU16LE(lv, 10, 0x0000); // mod time
-      writeU16LE(lv, 12, 0x598f); // mod date (2026-12-15)
+      writeU16LE(lv, 12, 0x5d90); // mod date (2026-12-16)
       writeU32LE(lv, 14, crc);
       writeU32LE(lv, 18, compBytes.length);
       writeU32LE(lv, 22, rawBytes.length);
@@ -634,7 +634,7 @@
       writeU16LE(cv, 8, 0x0800);
       writeU16LE(cv, 10, method);
       writeU16LE(cv, 12, 0x0000);
-      writeU16LE(cv, 14, 0x598f);
+      writeU16LE(cv, 14, 0x5d90);
       writeU32LE(cv, 16, crc);
       writeU32LE(cv, 20, compBytes.length);
       writeU32LE(cv, 24, rawBytes.length);

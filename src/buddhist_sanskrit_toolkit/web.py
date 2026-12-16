@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,10 +13,10 @@ import socket
 import tempfile
 import webbrowser
 
-from .exporter import export_docx, export_html, find_collation_conflicts
+from .exporter import FONT_DEVA, export_docx, export_html, find_collation_conflicts
 from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
-from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts
+from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts, has_iast_letters
 from .terminology import audit_terminology, load_terminology
 from .translit import SUPPORTED_SCRIPTS, convert_script
 
@@ -458,6 +459,12 @@ namo bhagavate vajrasattvāya | oṃ vajrācārya mahāmudrāṃ maṇḍale dar
       <input type="text" id="tm-title" value="梵汉佛典对勘译稿" placeholder="导出文档标题">
       <label><input type="checkbox" id="tm-deva" checked> 自动配天城体轨</label>
       <label><input type="checkbox" id="tm-sidd" checked> 自动配悉昙体轨</label>
+      <label>Word 天城体字体:
+        <select id="tm-font">
+          <option value="Nirmala UI" selected>Nirmala UI（Windows 自带）</option>
+          <option value="Noto Serif Devanagari">Noto Serif Devanagari（须另装）</option>
+        </select>
+      </label>
       <button class="action" onclick="runTermAudit()">唐宋译名审校 / Audit Terminology</button>
       <button class="action accent-btn" onclick="downloadExport('docx')">导出多字体 Word (.docx)</button>
       <button class="action accent-btn" onclick="downloadExport('html')">导出离线讲义 (.html)</button>
@@ -489,6 +496,7 @@ function insertAtCaret(ch) {
   ta.value = ta.value.slice(0, s) + ch + ta.value.slice(e);
   ta.focus();
   ta.setSelectionRange(s + ch.length, s + ch.length);
+  ta.dispatchEvent(new Event('input', {bubbles: true}));
 }
 const MANTRA_PRESETS = {
   avira: 'a vi ra hūṃ khaṃ ||',
@@ -583,24 +591,57 @@ function copySiddhamForWord(btn) {
 const SCHEME_NAMES = {iast: 'IAST', hk: 'Harvard-Kyoto (HK)', slp1: 'SLP1'};
 function conflictList(conflicts, total) {
   const more = total > conflicts.length ? `<li>另有 ${total - conflicts.length} 行</li>` : '';
+  const reading = ([scheme, text]) => `<br>按 ${SCHEME_NAMES[scheme]} 读作 <span class="mono-out">${esc(text)}</span>`;
   return '<ul>' + conflicts.map(c =>
-    `<li>第 ${c.line} 行：<span class="mono-out">${esc(c.text)}</span>（${c.tokens.map(esc).join('、')}）</li>`
+    `<li>第 ${c.line} 行：<span class="mono-out">${esc(c.text)}</span>（${c.tokens.map(esc).join('、')}）`
+    + c.readings.filter(r => r[0] !== 'iast').map(reading).join('') + '</li>'
   ).join('') + more + '</ul>';
 }
-function askAboutScheme(data) {
-  const picked = data.conflicts[0].selected;
-  const other = data.conflicts[0].suggested;
+// An answer is valid only for the text and settings it was asked about. Every question therefore keeps a snapshot;
+// when the text has changed since, by whatever route, the old answer is dropped and the question is asked afresh.
+const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const trState = () => ({
+  text: document.getElementById('tr-input').value,
+  source: document.getElementById('tr-source').value,
+  sign: document.getElementById('tr-sign').checked
+});
+const tmState = fmt => ({
+  text: document.getElementById('tm-input').value,
+  title: document.getElementById('tm-title').value,
+  deva: document.getElementById('tm-deva').checked,
+  sidd: document.getElementById('tm-sidd').checked,
+  font: document.getElementById('tm-font').value,
+  fmt
+});
+function dropQuestion(id, hint) {
+  const ask = document.getElementById(id);
+  if (ask) ask.outerHTML = `<div class="box">${hint}</div>`;
+}
+const dropTranslitQuestion = () => dropQuestion('tr-ask', '原文或设置已改动，请再点「立即转换」。');
+const dropExportQuestion = () => dropQuestion('tm-ask', '文稿或设置已改动，请再点导出按钮。');
+function askAboutScheme(data, asked) {
+  const picked = asked.source;
+  const usable = data.schemes.filter(s => s.fits_all).map(s => s.scheme);
+  const names = data.schemes.map(s => SCHEME_NAMES[s.scheme]).join(' 或 ');
+  const note = usable.length < data.schemes.length
+    ? '这份文字里混有两种写法，整篇改选哪一种都会读错。请把它们分开，每次转写一种。'
+    : usable.length > 1 ? '这两种写法里同一个字母读音不同，请照上面的读音选。' : '';
   document.getElementById('tr-results').innerHTML = `<div class="box ask-box" id="tr-ask">
-    <b>请先核对输入源文字。</b>现在选的是 ${SCHEME_NAMES[picked]}，下面各行的写法像 ${SCHEME_NAMES[other]}：
+    <b>请先核对输入源文字。</b>现在选的是 ${SCHEME_NAMES[picked]}，下面各行的写法像 ${names}：
     ${conflictList(data.conflicts, data.conflict_total)}
-    <button type="button" class="action" id="tr-use-other">全文按 ${SCHEME_NAMES[other]} 转写</button>
+    ${usable.map(s => `<button type="button" class="action" data-use="${s}">全文按 ${SCHEME_NAMES[s]} 转写</button>`).join(' ')}
     <button type="button" class="action accent-btn" id="tr-keep">维持 ${SCHEME_NAMES[picked]}，照样转写</button>
-    <div class="copy-note">两种写法混在一起时，请分开转写，每次一种。</div></div>`;
-  document.getElementById('tr-use-other').onclick = () => {
-    document.getElementById('tr-source').value = other;
-    runTranslit(true);
+    <div class="copy-note">${note}</div></div>`;
+  document.querySelectorAll('#tr-ask [data-use]').forEach(btn => {
+    btn.onclick = () => {
+      if (!sameState(asked, trState())) { dropTranslitQuestion(); return; }
+      document.getElementById('tr-source').value = btn.dataset.use;
+      runTranslit();
+    };
+  });
+  document.getElementById('tr-keep').onclick = () => {
+    if (sameState(asked, trState())) runTranslit(asked); else dropTranslitQuestion();
   };
-  document.getElementById('tr-keep').onclick = () => runTranslit(true);
 }
 async function postJSON(url, payload) {
   const res = await fetch(url, {
@@ -614,13 +655,18 @@ async function postJSON(url, payload) {
   }
   return data;
 }
-async function runTranslit(confirmed = false) {
+let trRequest = 0;
+async function runTranslit(keep = null) {
+  const now = trState();
+  const request = ++trRequest;
   try {
-    const text = document.getElementById('tr-input').value;
-    const source = document.getElementById('tr-source').value;
-    const sign = document.getElementById('tr-sign').checked;
-    const data = await postJSON('/api/translit', {text, source, prepend_siddham_sign: sign});
-    if (data.conflict_total && confirmed !== true) { askAboutScheme(data); return; }
+    const data = await postJSON('/api/translit', {text: now.text, source: now.source, prepend_siddham_sign: now.sign});
+    if (request !== trRequest) return; // a later click has been answered or is on its way
+    if (data.conflict_total && !(keep && sameState(keep, now))) {
+      askAboutScheme(data, now);
+      if (!sameState(now, trState())) dropTranslitQuestion();
+      return;
+    }
     document.getElementById('tr-results').innerHTML = `
       <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div><button type="button" class="copy-btn" onclick="copySiddhamForWord(this)">复制到 Word</button><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">只复制文字</button></div></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div><div class="copy-note">贴进 Word 之前，请先在本机安装 Noto Sans Siddham 字体。</div></div>
       <div class="box"><div class="box-head"><div class="box-label">天城体 (Devanāgarī)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-deva')">复制</button></div><div id="out-deva" class="deva-out">${esc(data.devanagari)}</div></div>
@@ -628,7 +674,7 @@ async function runTranslit(confirmed = false) {
       <div class="box"><div class="box-head"><div class="box-label">Harvard-Kyoto (HK)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-hk')">复制</button></div><div id="out-hk" class="mono-out">${esc(data.hk)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">SLP1 (Cologne Lexicon)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-slp1')">复制</button></div><div id="out-slp1" class="mono-out">${esc(data.slp1)}</div></div>
     `;
-  } catch (e) { renderError('tr-results', e.message); }
+  } catch (e) { if (request === trRequest) renderError('tr-results', e.message); }
 }
 async function runLint(applyFix) {
   try {
@@ -744,30 +790,36 @@ async function loadRuleTable() {
     document.getElementById('tm-results').innerHTML = html;
   } catch (e) { renderError('tm-results', e.message); }
 }
-async function downloadExport(fmt, confirmed = false) {
+let tmRequest = 0;
+async function downloadExport(fmt, keep = null) {
+  const now = tmState(fmt);
+  const request = ++tmRequest;
   try {
-    const text = document.getElementById('tm-input').value;
-    if (confirmed !== true) {
-      const chk = await postJSON('/api/export-check', {text});
+    if (!(keep && sameState(keep, now))) {
+      const chk = await postJSON('/api/export-check', {text: now.text});
+      if (request !== tmRequest) return;
       if (chk.conflict_total) {
         document.getElementById('tm-results').innerHTML = `<div class="box ask-box" id="tm-ask">
-          <b>导出之前请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>：
+          <b>导出之前请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
           ${conflictList(chk.conflicts, chk.conflict_total)}
           <button type="button" class="action accent-btn" id="tm-anyway">不改，照现在的文稿导出</button></div>`;
         document.getElementById('tm-anyway').onclick = () => {
+          if (!sameState(now, tmState(fmt))) { dropExportQuestion(); return; }
           document.getElementById('tm-results').innerHTML = '';
-          downloadExport(fmt, true);
+          downloadExport(fmt, now);
         };
+        if (!sameState(now, tmState(fmt))) dropExportQuestion();
         return;
       }
-      const old = document.getElementById('tm-ask');
-      if (old) old.remove();
     }
+    const old = document.getElementById('tm-ask');
+    if (old) old.remove();
     const payload = {
-      text,
-      title: document.getElementById('tm-title').value || '梵汉佛典对勘译稿',
-      auto_devanagari: document.getElementById('tm-deva').checked,
-      auto_siddham: document.getElementById('tm-sidd').checked,
+      text: now.text,
+      title: now.title || '梵汉佛典对勘译稿',
+      auto_devanagari: now.deva,
+      auto_siddham: now.sidd,
+      devanagari_font: now.font,
       format: fmt
     };
     const res = await fetch('/api/export', {
@@ -789,6 +841,12 @@ async function downloadExport(fmt, confirmed = false) {
     a.remove();
     URL.revokeObjectURL(url);
   } catch (e) { renderError('tm-results', e.message); }
+}
+for (const [ids, drop] of [
+  [['tr-input', 'tr-source', 'tr-sign'], dropTranslitQuestion],
+  [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestion]
+]) {
+  for (const id of ids) for (const type of ['input', 'change']) document.getElementById(id).addEventListener(type, drop);
 }
 window.addEventListener('DOMContentLoaded', () => { runTranslit(); });
 </script>
@@ -823,6 +881,22 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _conflict_fields(conflicts: list[SchemeConflict]) -> dict[str, object]:
         return {"conflicts": [asdict(c) for c in conflicts[:MAX_SHOWN_CONFLICTS]], "conflict_total": len(conflicts)}
+
+    @staticmethod
+    def _schemes_to_offer(text: str, conflicts: list[SchemeConflict]) -> list[dict[str, object]]:
+        """Schemes the reported lines may be written in, most often the likelier one first.
+
+        ``fits_all`` is false where changing the scheme for the whole text would only move the error to other lines.
+        HK and SLP1 are offered together as long as one of them suits every line: the reader decides by the sound.
+        """
+        likelier = Counter(c.suggested for c in conflicts)
+        named = dict.fromkeys(scheme for c in conflicts for scheme, _ in c.readings)
+        suits = {scheme: not find_scheme_conflicts(text, scheme) for scheme in named}
+        keyboard = not has_iast_letters(text) and any(suits.get(scheme) for scheme in ("hk", "slp1"))
+        return [
+            {"scheme": scheme, "fits_all": suits[scheme] if scheme == "iast" else keyboard}
+            for scheme in sorted(named, key=lambda s: -likelier[s])
+        ]
 
     def _verify_local_host_and_origin(self, is_post: bool = False) -> bool:
         """Prevent DNS-rebinding and cross-origin drive-by POST requests."""
@@ -923,7 +997,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     )
                     for target in SUPPORTED_SCRIPTS
                 }
-                result |= self._conflict_fields(find_scheme_conflicts(text, source))
+                conflicts = find_scheme_conflicts(text, source)
+                result |= self._conflict_fields(conflicts)
+                result["schemes"] = self._schemes_to_offer(text, conflicts)
                 self._send_json(result)
                 return
 
@@ -1022,6 +1098,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                             title=title,
                             auto_devanagari=auto_deva,
                             auto_siddham=auto_sidd,
+                            devanagari_font=str(payload.get("devanagari_font") or FONT_DEVA),
                         )
                         ctype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     blob = out_file.read_bytes()

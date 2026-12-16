@@ -65,6 +65,14 @@ class TestTransliteration(unittest.TestCase):
                     with self.subTest(text=text, src=src, dst=dst):
                         self.assertEqual(convert_script(text, src, dst), text)
         # Not citations: part of a longer identifier, too many digits, fullwidth digits
+        # CBETA line heads, fascicle numbers and line ranges
+        for text in ("参照T08n0251_p0848c21行", "见T18n0861_001", "T18n0861_001。", "T08n0220a_p0001a05", "T39p0626a11-12、",
+                     "T18p0188c17-a02", "T18p0188c29-0189a02", "T08n0251_p0848c21-c23行"):
+            for source in ("iast", "hk", "slp1"):
+                for target in SUPPORTED_SCRIPTS:
+                    self.assertEqual(convert_script(text, source, target), text, (text, source, target))
+        for text in ("T08n0251_xy", "T08n0251_0001", "T08n0251_p0848c21x", "xT08n0251_001"):
+            self.assertNotEqual(convert_script(text, "iast", "devanagari"), text)
         for text in ("xT08n0251y", "T08n02512", "T０8n0251"):
             self.assertNotEqual(convert_script(text, "iast", "devanagari"), text)
         self.assertEqual(convert_script("见 `oṃ` oṃ", "iast", "devanagari"), "见 `oṃ` ओं")

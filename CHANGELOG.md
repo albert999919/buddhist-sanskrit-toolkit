@@ -1,6 +1,22 @@
 # Changelog
 
-## [0.1.4] - 2026-12-15
+## [0.1.5] - 2026-12-16
+
+### Fixed
+- **SLP1 taken for Harvard-Kyoto (`scheme_check.py`, standalone page)**: `oM maRipadme hUM` was offered as HK only, which gives the wrong `maṛipadme`. Where the two readings differ, both are now shown in IAST, the likelier one first, and nothing is changed until one is chosen. Text read as HK that only makes sense as SLP1, or the reverse, is reported too.
+- **Missed warnings**: Words with a capital inside (`kSa`, `jJa`, `maNipadme`) and untagged mantras without a closing double bar are now reported. Names such as `McDonald`, `OpenXML` and `macOS` are not.
+- **Workbench confirmations (`web.py`)**: A question is tied to the text and settings it was asked about. When either changes, the question is withdrawn and its old buttons do nothing; a late answer of the server no longer replaces a newer result; after changing the scheme the text is checked again. Text that mixes schemes gets no button that would convert all of it in one scheme.
+- **Taishō citations (`translit.py`, standalone page)**: CBETA line heads, fascicle numbers and line ranges (`T08n0251_p0848c21`, `T18n0861_001`, `T39p0626a11-12`) are protected as a whole.
+- **Word export (`exporter.py`)**: The `.docx` no longer opens in the compatibility mode of Word 2007.
+- **Source package (`MANIFEST.in`)**: `.gitignore` is included, so the tests pass in an unpacked source package. CI now checks this.
+
+### Added
+- **Choice of Devanāgarī font for Word**: `bst export --deva-font NAME`, the `devanagari_font` argument of `export_docx`, and a menu in the workbench, which starts with Nirmala UI. The default of the command and of the function stays Noto Serif Devanagari.
+- **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Linux and Windows.
+
+The standalone page is edition 第二版三修 and contains the SLP1 and citation fixes; it was not affected by the others.
+
+## [0.1.4] - 2026-12-16
 
 ### Added
 - **Standalone page (`standalone/`)**: A single offline HTML page that needs no Python: script conversion with line-by-line HK/IAST detection, Siddham pictures, and Word handouts with the Siddham font embedded. This release ships edition 第二版二修 as `bst-standalone.zip`; sources, font, licences, build script and tests now live in this repository, and CI checks its engine against the Python package.

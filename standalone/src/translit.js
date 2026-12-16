@@ -85,7 +85,12 @@
   // `\b` here has ASCII semantics, so a citation that directly follows or precedes a Han character
   // ("参见T08n0251。") stays protected. Python v0.1.3 uses Unicode `\b` and transliterates it; the
   // difference is intentional and is registered in tests/test_dual_engine_parity.py.
-  const PROTECTED_SPAN_RE = /(`[^`]+`|https?:\/\/\S+|\bT\d{2}(?:n\d{4}[a-zA-Z]?|p\d{4}[abc]\d{2})\b)/g;
+  // Page, column and line as in T18p0188c17, also as a range: p0188c17-18, p0188c17-a02, p0188c17-0189a02
+  const CITED_LINES = "p\\d{4}[abc]\\d{2}(?:-(?:p?\\d{4}(?=[abc]))?[abc]?\\d{2})?";
+  const PROTECTED_SPAN_RE = new RegExp(
+    "(`[^`]+`|https?:\\/\\/\\S+|\\bT\\d{2}(?:n\\d{4}[a-zA-Z]?(?:_(?:\\d{3}|" + CITED_LINES + "))?|" + CITED_LINES + ")\\b)",
+    "g"
+  );
 
   // Paired single-quoted span detector matching Python _PAIRED_SINGLE_QUOTE_RE:
   // (?:^|(?<=[\s(\[{]))['\u2018\u2019](\S(?:[^'\u2018\u2019\r\n]*?\S)?)['\u2018\u2019](?=$|[\s.,;:!?|)\]}])

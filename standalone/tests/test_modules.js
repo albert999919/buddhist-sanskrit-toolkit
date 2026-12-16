@@ -8,7 +8,7 @@ const C = require("../src/image_card.js");
 
 // Citations next to Han characters stay as they are, in every roman scheme.
 for (const src of ["iast", "hk", "slp1"])
-  for (const t of ["参见T08n0251。", "見T18p0188c17、", "T08n0251经", "（T20n1050）"])
+  for (const t of ["参见T08n0251。", "見T18p0188c17、", "T08n0251经", "（T20n1050）", "参照T08n0251_p0848c21行", "见T18n0861_001", "T39p0626a11-12、", "T18p0188c29-0189a02"])
     for (const dst of T.SUPPORTED_SCRIPTS) assert.strictEqual(T.convertScript(t, src, dst), t);
 
 // Long input must not overflow the call stack.
@@ -41,6 +41,38 @@ assert.strictEqual(action("Namo buddhAya", "hk").text, "namo buddhAya");
 for (const [t, s] of [["a vi ra hūṃ khaṃ ||", "iast"], ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "iast"], ["oM vajrapANi hUM", "hk"],
   ["TIkA SaT RSi AH", "hk"], ["हूं", "devanagari"], ["vajra", "iast"], ["", "iast"], ["参见T08n0251。", "iast"], ["吽", "iast"]])
   assert.strictEqual(I.checkInput(t, s), null, t);
+
+// HK and SLP1 read the same letters differently: both are offered with their readings, never HK alone.
+const LIGHT_SLP1 = "oM amoGa vErocana mahAmudrA maRipadma jvala pravarttaya hUM";
+for (const [t, want] of [
+  ["oM maRipadme hUM", ["slp1 maṇipadme", "hk maṛipadme"]],
+  [LIGHT_SLP1, ["slp1 amogha", "hk amoṅa"]],
+  ["oM maNipadme hUM", ["hk maṇipadme", "slp1 maṅipadme"]],
+  ["kSa", ["hk kṣa", "slp1 kśa"]],
+  ["prajYA", ["slp1 prajñā", "hk prajYā"]],
+  ["vErocana", ["slp1 vairocana", "hk vErocana"]],
+  ["kfta", ["slp1 kṛta", "hk kfta"]],
+  ["puruza", ["hk puruśa", "slp1 puruṣa"]],
+  ["hUM", ["hk "]],
+])
+  for (const box of ["iast", "devanagari", "siddham"]) {
+    if (box !== "iast" && !/[A-Z]/.test(t)) continue;
+    assert.deepStrictEqual(I.checkInput(t, box).actions.map((a) => a.source + " " + (a.label.split("：")[1] || "")), want, t + " / " + box);
+  }
+// The right scheme is silent; the wrong one of the two is pointed out, and its letters are not lower-cased.
+for (const t of ["oM maRipadme hUM", LIGHT_SLP1]) {
+  assert.strictEqual(I.checkInput(t, "slp1"), null, t);
+  assert.deepStrictEqual(I.checkInput(t, "hk").actions.map((a) => a.source), ["slp1"], t);
+}
+assert.strictEqual(I.checkInput("oM maNipadme hUM", "hk"), null);
+assert.strictEqual(action("oM maNipadme hUM", "slp1").source, "hk");
+{
+  // One SLP1 line among HK lines is written out in IAST; the other lines stay as they are.
+  const a = action("oM maNipadme hUM\noM maRipadme hUM", "hk");
+  assert.strictEqual(a.text, "oM maNipadme hUM\noṃ maṇipadme hūṃ");
+  assert.strictEqual(I.convertForPage(a.text, "hk", {}).iast, "oṃ maṇipadme hūṃ\noṃ maṇipadme hūṃ");
+}
+for (const t of ["The Heart Sutra, text of the edition", "OpenOffice", "iPhone"]) assert.ok(!I.looksAscii(t), t);
 
 assert.ok(I.checkInput("हूं ā", "devanagari") && I.checkInput("\u{115AE}\u{115B3}\u{115BD}ṃ", "siddham"));
 assert.strictEqual(I.checkInput("हूं see p. 3", "devanagari"), null);
@@ -196,6 +228,7 @@ for (const [t, mode, want] of [
   ["vajra", "iast", "plain"], ["gate gate", "iast", "plain"], ["Namo ratnatrayAya", "hk", "capitals"], ["[HK] Namo buddhAya", "iast", "capitals"],
   ["oṃ maṇipadme hūṃ", "iast", ""], ["[HK] hUM", "iast", ""], ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "hk", ""],
   ["[HK] A hūṃ", "iast", "doubts"], ["[HK] Arya hūṃ", "iast", "doubts"], ["[HK] Atha khalu bhagavān", "iast", "doubts"], ["Atha khalu bhagavān", "hk", "doubts"],
+  ["oM maRipadme hUM", "iast", "hk"], ["[HK] oM maRipadme hUM", "iast", "slp1"], ["oM maRipadme hUM ||", "hk", "slp1"],
   ["[HK] Arya hUM", "iast", ""], ["[HK] A", "hk", ""], ["[HK] ā hūṃ", "iast", ""],
   ["The Heart Sutra", "iast", ""], ["The Heart Sutra", "hk", ""], ["# hUM", "iast", ""], ["揭帝 hUM", "iast", ""], ["> hUM", "iast", ""],
 ]) {
@@ -203,6 +236,7 @@ for (const [t, mode, want] of [
   assert.strictEqual(Object.keys(r).filter((k) => r[k].length).join(), want, t + " / " + mode);
 }
 assert.strictEqual(I.tagLine("[IAST] hUM", "HK"), "[HK] hUM");
+assert.strictEqual(I.slp1LineToIast("[HK] " + LIGHT_SLP1 + " ||"), "[IAST] oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||");
 assert.strictEqual(I.lowerLineCapitals("[HK] Namo buddhAya"), "[HK] namo buddhAya");
 assert.deepStrictEqual(["own", "iast"].map((k) => I.settleLectureLine("[HK] A hūṃ", k)), ["[HK] ā hūṃ", "[HK] a hūṃ"]);
 assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhūṃ ||", "hk", D).doubts, [0]); // beside an IAST line

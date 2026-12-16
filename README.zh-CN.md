@@ -10,7 +10,7 @@
 
 ## 普通用户：下载免安装版
 
-**[点此下载 bst-standalone.zip](https://github.com/albert999919/buddhist-sanskrit-toolkit/releases/download/v0.1.4/bst-standalone.zip)**（约 210 KB，用电脑打开）
+**[点此下载 bst-standalone.zip](https://github.com/albert999919/buddhist-sanskrit-toolkit/releases/download/v0.1.5/bst-standalone.zip)**（约 210 KB，用电脑打开）
 
 1. 把压缩包全部解压。
 2. 双击里面的「梵典津梁_双击即用版.html」，浏览器会打开工作台。
@@ -81,13 +81,13 @@ Python 版导出的 `.docx` 与 `.html` 通过标准字体名指定排版，不�
 - **罗马字（IAST）**：`Times New Roman`（Windows / macOS 系统自带）
 - **中文汉字**：`宋体 (SimSun)`（Windows 系统自带）
 - **Unicode 悉昙体（`U+11580..U+115FF`）**：请安装开源字体 [Noto Sans Siddham](https://fonts.google.com/noto/specimen/Noto+Sans+Siddham)，否则 Word 会显示方框或叠错的字。网页工作台的「复制到 Word」会带上这个字体名；「只复制文字」不带字体，贴进 Word 后须自己改字体。
-- **天城体（`U+0900..U+097F`）**：推荐安装 [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari)（HTML 讲义在未装 Noto 时会自动回退至 Windows 自带的 `Nirmala UI`）。
+- **天城体（`U+0900..U+097F`）**：推荐安装 [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari)（HTML 讲义在未装 Noto 时会自动回退至 Windows 自带的 `Nirmala UI`）。Word 遇到没装的字体会自行换一种；讲义若要给没装 Noto 的电脑看，导出时请加 `--deva-font "Nirmala UI"`，Windows 自带这种字体。网页工作台第 4 页也可选择，开头就选在 Nirmala UI。
 
 ## 已知限制与编码约定
 
 1. **标准拼写往返范围**：小写标准梵文拼写在 IAST、天城体、悉昙体与 SLP1 之间可往返还原。大写拉丁字母经天城/悉昙往返后归为小写；天城体合体圣音 `ॐ`（`U+0950`）往返归一为 `oṃ`（`ओं`）；悉昙异体元音字形（`U+115D8..U+115DD`）回转归一为标准元音；ISO 15919 字符（`r̥`、`ē`、`ō`）在输入端单向归一为标准 IAST；Harvard-Kyoto（`hk`）在辅音后接 `lR` 时存在 `l + ṛ` 与 `ḷ` 的编码体系固有同形歧义。
 2. **行内英文括注与 `--fix-sandhi` 适用范围**：`convert_script` 自动保护反引号行内代码 `` `...` ``、网址与大正藏经号（如 `T08n0251`），梵文句内若夹杂普通拉丁英文括注请以反引号包裹以免被当作梵文音素转写；`bst lint` 默认修复模式不改动英文行，显式选配的 `--fix-sandhi` 仅建议用于纯梵文经文底本。
-3. **输入方案选错时的提醒**：引擎不猜测输入方案，不认得的字母原样留下。选 HK 或 SLP1 而文中有 IAST 字母、或选 IAST 而文中像 HK 时，网页工作台会先列出这些行请您核对，`bst convert`、`bst meter`、`bst export` 只在 stderr 提醒，输出与退出码不变。同一行里两种写法混用时，请分开转写，或改用免安装版。导出讲义时，HK 写法的行须在行首加 `[HK]`。
+3. **输入方案选错时的提醒**：引擎不猜测输入方案，不认得的字母原样留下。选 HK 或 SLP1 而文中有 IAST 字母、或选 IAST 而文中像 HK、SLP1 时，网页工作台会先列出这些行请您核对，`bst convert`、`bst meter`、`bst export` 只在 stderr 提醒，输出与退出码不变。同一行里两种写法混用时，请分开转写，或改用免安装版。HK 与 SLP1 共用多数字母而读音不同（`R` 在 HK 是 `ṛ`，在 SLP1 是 `ṇ`），两种读法不同时提醒会一并列出，较像的排在前面，由您选定。导出讲义时，HK 写法的行须在行首加 `[HK]`；SLP1 写法的行请先转成 IAST。
 4. **连续元音消歧约定（`aï` / `aü`）**：天城体或悉昙体中相邻独立元音 `a + i`、`a + u`（如 `प्रउग`、`अइ`）转写为 IAST 时采用校本通行的分音符 `praüga`、`aï`（HK 转写作 `pra:uga`、`a:i`），避免回转时误并为双元音 `ai`/`au`。
 5. **Unicode 悉昙区辅音后 `ḷ`/`ḹ` 约定**：现行 Unicode Siddham 码表中 `U+115B6` 与 `U+115B7` 两码位悬空未分配。遇辅音后接成音节辅音 `ḷ`/`ḹ`（如 `kḷpta`）时，本工具约定以「止音符 `U+115BF` + 独立元音 `U+11588`/`U+11589`」编码。
 6. **吠陀声调与罕见符号**：吠陀高低重音符、舌根音（jihvāmūlīya）与唇音（upadhmānīya）不在本工具古典与佛教梵语音素表内，转换时原样透传。

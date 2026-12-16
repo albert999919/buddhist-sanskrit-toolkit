@@ -664,13 +664,41 @@
 
   function checkLecture(text, mode) {
     const lines = text.split("\n");
-    const { hk, doubts, capitals, plain } = Check.checkLectureLines(text, mode, Docx);
+    const { hk, slp1, doubts, capitals, plain } = Check.checkLectureLines(text, mode, Docx);
+    const bodyOf = (i) => lines[i].replace(/^\s*\[\w+\]\s*/, "");
+    const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
+    const twoWays = hk.map((i) => Check.asciiReadings(bodyOf(i)));
+    const at = twoWays.findIndex(Boolean);
+    if (at >= 0) {
+      // Lines that read alike in both, or lean the same way as the first one, are settled together; the rest come next.
+      const r = twoWays[at];
+      const idx = hk.filter((_i, k) => !twoWays[k] || twoWays[k].order[0] === r.order[0]);
+      const actions = {
+        hk: { label: `标上 [HK]：${r.hk}`, run: () => changeLines(idx, (ln) => Check.tagLine(ln, "HK")) },
+        slp1: asSlp1(idx, r.slp1),
+      };
+      return {
+        level: "warn",
+        text:
+          `${quote(idx)}像是普通键盘写法，照 IAST 读会丢失长音与带点字母。` +
+          `「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}，请照原文的写法选。`,
+        actions: r.order.map((s) => actions[s]),
+      };
+    }
     if (hk.length) {
       return {
         level: "warn",
         text: `${quote(hk)}像是普通键盘（HK）写法。若是梵文，请标上 [HK]，否则长音与带点字母会丢失。`,
         actions: [{ label: "给这些行标上 [HK]", run: () => changeLines(hk, (ln) => Check.tagLine(ln, "HK")) }],
+      };
+    }
+    if (slp1.length) {
+      const r = slp1.map((i) => Check.asciiReadings(bodyOf(i))).filter(Boolean)[0];
+      return {
+        level: "warn",
+        text: `${quote(slp1)}按 HK 读不像梵文，像是 SLP1 写法：「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}。请核对。`,
+        actions: [asSlp1(slp1, r.slp1)],
       };
     }
     if (doubts.length) {

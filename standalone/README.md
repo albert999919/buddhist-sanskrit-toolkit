@@ -9,7 +9,7 @@ A single offline HTML page for users without Python. This folder holds its sourc
 | 位置 | 内容 |
 |---|---|
 | `src/translit.js` | 转写引擎，与 Python 版 `translit.py` 逐例对照 |
-| `src/input_check.js` | 逐行判读 HK 与 IAST、误写提示 |
+| `src/input_check.js` | 逐行判读 HK 与 IAST、HK 与 SLP1 两读、误写提示 |
 | `src/docx_export.js` | Word 讲义，内嵌悉昙字体 |
 | `src/image_card.js`、`src/ui.js`、`src/template.html` | 图片、界面、网页骨架 |
 | `src/readme.txt` | 压缩包里的「先读我.txt」 |
@@ -38,4 +38,10 @@ python -X utf8 standalone/tests/test_dual_engine_parity.py
 
 ```bash
 python -X utf8 standalone/tests/run_real_apps.py 网页路径 输出文件夹
+```
+
+Python 版网页工作台的浏览器测试也放在这里，共用同一套驱动浏览器的代码。CI 用 Chrome 自动运行，本机可加 `edge`：
+
+```bash
+python -X utf8 standalone/tests/run_workbench.py chrome
 ```

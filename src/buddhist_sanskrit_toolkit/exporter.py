@@ -4,12 +4,14 @@ Enforces consistent four-slot philological font bindings in generated Word docum
 - Latin / IAST: ``Times New Roman``
 - Chinese (CJK & fullwidth punctuation): ``SimSun`` (宋体)
 - Unicode Siddham (U+11580..U+115FF): ``Noto Sans Siddham``
-- Devanāgarī (U+0900..U+097F): ``Noto Serif Devanagari``
+- Devanāgarī (U+0900..U+097F): ``Noto Serif Devanagari``, or another font named by the caller. Word replaces a font
+  that is not installed, and on Windows takes the small ``Kokila``; ``Nirmala UI`` comes with Windows 8 and later.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 import html
 from pathlib import Path
 import re
@@ -223,8 +225,9 @@ def parse_collation_text(
 def find_collation_conflicts(text: str) -> list[SchemeConflict]:
     """List draft lines whose romanization does not fit the way ``parse_collation_text`` reads them.
 
-    Covers ``[HK]`` lines with IAST letters, and lines read as IAST (or kept as plain prose) that look like
-    Harvard-Kyoto and lack the ``[HK]`` tag. Headings, notes and other tracks are left out.
+    Covers ``[HK]`` lines with IAST letters or SLP1 spelling, and lines read as IAST (or kept as plain prose) that
+    look like Harvard-Kyoto or SLP1. A prose line is listed if at least two different words, or half of all words,
+    look so. Headings, notes and other tracks are left out.
     """
     lines: list[tuple[int, str, str]] = []
     for number, raw in enumerate(_blank_protected_spans(text).splitlines(), 1):
@@ -240,7 +243,8 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
         if any(_classify_char(c) not in (None, "latin") for c in line):
             continue
         words = re.findall(r"[^\W\d_]+", line)
-        if _classify_line_as_sanskrit(line) or 2 * len(check_line(line, "iast")[0]) >= len(words) > 0:
+        odd = check_line(line, "iast")[0]
+        if _classify_line_as_sanskrit(line) or len(set(odd)) >= 2 or 2 * len(odd) >= len(words) > 0:
             lines.append((number, line, "iast"))
     return conflicts_in_lines(lines)
 
@@ -272,6 +276,7 @@ def _build_run_xml(
     bold: bool = False,
     italic: bool = False,
     color_hex: str = "1F2328",
+    deva_font: str = FONT_DEVA,
 ) -> str:
     # Bind all four OpenXML font slots consistently per script class so Word CS/EastAsia slots never mismatch
     if seg.script_class == "cjk":
@@ -283,7 +288,7 @@ def _build_run_xml(
         lang = '<w:lang w:val="sa-IN" w:eastAsia="zh-CN" w:bidi="sa-IN"/>'
         sz = size_half_pts + 6
     elif seg.script_class == "devanagari":
-        font = FONT_DEVA
+        font = xml_escape(sanitize_xml_text(deva_font), {'"': "&quot;"})
         lang = '<w:lang w:val="sa-IN" w:eastAsia="zh-CN" w:bidi="sa-IN"/>'
         sz = size_half_pts + 2
     else:
@@ -318,6 +323,7 @@ def _build_paragraph_xml(
     space_after: int = 80,
     left_indent: int = 0,
     bottom_border: bool = False,
+    deva_font: str = FONT_DEVA,
 ) -> str:
     # ECMA-376 CT_PPrBase strict element sequence: pBdr -> spacing -> ind
     p_bdr = (
@@ -334,6 +340,7 @@ def _build_paragraph_xml(
             bold=bold,
             italic=italic,
             color_hex=color_hex,
+            deva_font=deva_font,
         )
         for seg in segment_by_script(text)
     )
@@ -348,8 +355,10 @@ def export_docx(
     auto_devanagari: bool = True,
     auto_siddham: bool = True,
     prepend_siddham_sign: bool = False,
+    devanagari_font: str = FONT_DEVA,
 ) -> Path:
     """Compile Sanskrit-Chinese collation text into a native multi-font OpenXML .docx file."""
+    paragraph = partial(_build_paragraph_xml, deva_font=devanagari_font.strip() or FONT_DEVA)
     out = Path(output_path)
     if out.suffix.lower() != ".docx":
         raise ValueError(f"export_docx requires a '.docx' output extension, got '{out.suffix}'.")
@@ -365,7 +374,7 @@ def export_docx(
     paragraphs: list[str] = []
     if title:
         paragraphs.append(
-            _build_paragraph_xml(
+            paragraph(
                 title,
                 size_half_pts=32,
                 bold=True,
@@ -379,7 +388,7 @@ def export_docx(
     for blk in blocks:
         if blk.heading:
             paragraphs.append(
-                _build_paragraph_xml(
+                paragraph(
                     blk.heading,
                     size_half_pts=26,
                     bold=True,
@@ -391,21 +400,21 @@ def export_docx(
         for tl in blk.lines:
             if tl.track == "siddham":
                 paragraphs.append(
-                    _build_paragraph_xml(tl.text, size_half_pts=24, color_hex="3B2314", space_before=40, space_after=40)
+                    paragraph(tl.text, size_half_pts=24, color_hex="3B2314", space_before=40, space_after=40)
                 )
             elif tl.track == "devanagari":
                 paragraphs.append(
-                    _build_paragraph_xml(tl.text, size_half_pts=22, color_hex="4A3728", space_before=20, space_after=40)
+                    paragraph(tl.text, size_half_pts=22, color_hex="4A3728", space_before=20, space_after=40)
                 )
             elif tl.track == "iast":
                 paragraphs.append(
-                    _build_paragraph_xml(
+                    paragraph(
                         tl.text, size_half_pts=22, italic=True, color_hex="1B365D", space_before=20, space_after=60
                     )
                 )
             elif tl.track == "note":
                 paragraphs.append(
-                    _build_paragraph_xml(
+                    paragraph(
                         f"【校记】{tl.text}",
                         size_half_pts=19,
                         color_hex="57606A",
@@ -416,7 +425,7 @@ def export_docx(
                 )
             else:
                 paragraphs.append(
-                    _build_paragraph_xml(tl.text, size_half_pts=23, color_hex="111111", space_before=40, space_after=80)
+                    paragraph(tl.text, size_half_pts=23, color_hex="111111", space_before=40, space_after=80)
                 )
 
     body_xml = "".join(paragraphs)
@@ -441,6 +450,8 @@ def export_docx(
         'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
         '<Override PartName="/word/styles.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+        '<Override PartName="/word/settings.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>'
         "</Types>"
     )
 
@@ -459,7 +470,21 @@ def export_docx(
         '<Relationship Id="rId1" '
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
         'Target="styles.xml"/>'
+        '<Relationship Id="rId2" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" '
+        'Target="settings.xml"/>'
         "</Relationships>"
+    )
+
+    # Without compatibilityMode Word opens the file in the compatibility mode of Word 2007.
+    settings_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:compat>"
+        '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
+        '<w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        "</w:compat>"
+        "</w:settings>"
     )
 
     styles_xml = (
@@ -478,6 +503,7 @@ def export_docx(
         zf.writestr("_rels/.rels", rels_xml)
         zf.writestr("word/_rels/document.xml.rels", doc_rels_xml)
         zf.writestr("word/styles.xml", styles_xml)
+        zf.writestr("word/settings.xml", settings_xml)
         zf.writestr("word/document.xml", document_xml)
 
     return out

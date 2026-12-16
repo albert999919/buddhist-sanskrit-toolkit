@@ -81,11 +81,15 @@ CONSONANTS_CANONICAL = (
 
 CANDRABINDU_IAST = "m\u0310"  # m̐
 
-# Protected spans in mixed academic prose: inline code `...`, URLs, Taishō citations (e.g. T08n0251, T18p0004a26).
+# Page, column and line as in T18p0188c17, also as a range: p0188c17-18, p0188c17-a02, p0188c17-0189a02
+_CITED_LINES = r"p\d{4}[abc]\d{2}(?:-(?:p?\d{4}(?=[abc]))?[abc]?\d{2})?"
+# Protected spans in mixed academic prose: inline code `...`, URLs, Taishō citations (e.g. T08n0251, T18p0004a26,
+# T18n0861_001, T08n0251_p0848c21).
 # The citation part is matched with ASCII rules: under Unicode rules a Han character counts as a word character, so
 # there would be no word boundary in "参见T08n0251经" and the citation would be transliterated.
 _PROTECTED_SPAN_RE = re.compile(
-    r"(`[^`]+`|https?://\S+|(?a:\bT\d{2}(?:n\d{4}[a-zA-Z]?|p\d{4}[abc]\d{2})\b))"
+    r"(`[^`]+`|https?://\S+"
+    r"|(?a:\bT\d{2}(?:n\d{4}[a-zA-Z]?(?:_(?:\d{3}|" + _CITED_LINES + r"))?|" + _CITED_LINES + r")\b))"
 )
 
 # Paired single-quoted span detector: opening quote must precede a non-space, closing quote must

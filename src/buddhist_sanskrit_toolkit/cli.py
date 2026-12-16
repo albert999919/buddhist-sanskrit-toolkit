@@ -17,7 +17,7 @@ import shutil
 import sys
 
 from . import __version__
-from .exporter import SUPPORTED_EXPORT_EXTENSIONS, export_docx, export_html, find_collation_conflicts
+from .exporter import FONT_DEVA, SUPPORTED_EXPORT_EXTENSIONS, export_docx, export_html, find_collation_conflicts
 from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
 from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts
@@ -133,6 +133,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--no-devanagari", action="store_true", help="Do not auto-generate Devanāgarī track.")
     p_exp.add_argument("--no-siddham", action="store_true", help="Do not auto-generate Siddham track.")
     p_exp.add_argument("--siddham-sign", action="store_true", help="Prepend Siddham sign U+115C1 on first line.")
+    p_exp.add_argument(
+        "--deva-font",
+        default=FONT_DEVA,
+        metavar="NAME",
+        help=f"Devanāgarī font named in the .docx (default: {FONT_DEVA}; 'Nirmala UI' comes with Windows).",
+    )
 
     # 6. web
     p_web = sub.add_parser("web", help="Launch local offline bilingual web workbench.")
@@ -313,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
             _warn_conflicts(
                 find_collation_conflicts(raw),
-                "HK 写法的行请在行首加 [HK]，IAST 写法的行用 [IAST]。 / "
-                "Put [HK] before Harvard-Kyoto lines and [IAST] before IAST lines.",
+                "HK 写法的行请在行首加 [HK]，IAST 写法的行用 [IAST]，SLP1 写法的行请先转成 IAST。 / "
+                "Put [HK] before Harvard-Kyoto lines and [IAST] before IAST lines; convert SLP1 lines to IAST first.",
             )
             if ext in (".html", ".htm"):
                 export_html(
@@ -333,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
                     auto_devanagari=not args.no_devanagari,
                     auto_siddham=not args.no_siddham,
                     prepend_siddham_sign=args.siddham_sign,
+                    devanagari_font=args.deva_font,
                 )
             print(f"Exported collation document to {out_path}")
             return 0

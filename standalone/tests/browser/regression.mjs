@@ -80,6 +80,20 @@ await guard("slips", async () => {
   await b.click("#tr-notice button");
   ok("贴入天城体可一键改按天城体转写", (await b.txt("#out-iast")) === "hūṃ", await b.txt("#out-iast"));
   await b.choose("#tr-source", "iast");
+  // SLP1: both readings are offered, the likelier one first
+  const labels = `[...document.querySelectorAll("#tr-notice button")].map((x) => x.textContent).join(" / ")`;
+  await b.retype("#tr-input", "oM maRipadme hUM");
+  const two = await b.ev(labels);
+  ok("贴入 SLP1 真言，两种读法并列，SLP1 在前", /SLP1.*maṇipadme.*HK.*maṛipadme/.test(two), two);
+  await b.click("#tr-notice button");
+  ok("点 SLP1 后读对", (await b.txt("#out-iast")) === "oṃ maṇipadme hūṃ" && (await b.val("#tr-source")) === "slp1", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "hk");
+  ok("HK 方式下贴入 SLP1 有提示", /SLP1.*maṇipadme/.test(await b.ev(labels)), await b.ev(labels));
+  await b.click("#tr-notice button");
+  ok("照提示改成 SLP1 后读对", (await b.txt("#out-iast")) === "oṃ maṇipadme hūṃ", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", "oṃ 见T08n0251_p0848c21 T18n0861_001");
+  ok("带行号与卷号的经号不被转写", (await b.txt("#out-siddham")).endsWith("见T08n0251_p0848c21 T18n0861_001"), await b.txt("#out-siddham"));
   await b.retype("#tr-input", `<img src=x onerror="window.__xss=1"> zAnti`);
   ok("输入内容不会被当成网页代码", !(await b.ev("window.__xss")) && !(await b.ev(`!!document.querySelector("#tr-notice img")`)));
 });
@@ -312,6 +326,10 @@ await guard("append", async () => {
   await b.retype("#doc-input", "oM maNipadme hUM");
   await b.click("#doc-check button");
   ok("讲义里没有竖线的 HK 行标成 [HK]", (await b.val("#doc-input")) === "[HK] oM maNipadme hUM", await b.val("#doc-input"));
+  await b.retype("#doc-input", "oM maRipadme hUM");
+  ok("讲义里的 SLP1 行并列两读", (await b.ev(`document.querySelectorAll("#doc-check button").length`)) === 2, await b.txt("#doc-check"));
+  await b.click("#doc-check button");
+  ok("讲义里的 SLP1 行改写成 IAST", (await b.val("#doc-input")).includes("oṃ maṇipadme hūṃ"), await b.val("#doc-input"));
   await b.retype("#doc-input", "vajra\n\nhUM khaM ||");
   await sleep(500);
   ok("讲义有分行预览", /vajra/.test(await b.ev(`(document.getElementById("doc-preview") || {}).textContent || ""`)));
