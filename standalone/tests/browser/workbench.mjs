@@ -26,9 +26,9 @@ const guard = async (name, fn) => {
   try { await b.open(url); await fn(); } catch (e) {
     ok(name, false, e.stack);
     // What the page showed at that moment, to tell a fault of the page from one of the test
-    console.log("      " + (await b.ev(`JSON.stringify({ lost: window.__lost, open: window.__open, held: window.__gates.length, focus: document.activeElement.id,
-      now: ["tr-source", "tr-input", "tm-input"].map((id) => document.getElementById(id).value.slice(0, 60)),
-      shown: ["tr-results", "tm-export-docx", "tm-export-html"].map((id) => document.getElementById(id).textContent.trim().slice(0, 160)) })`)));
+    console.log("      " + (await b.ev(`JSON.stringify({ at: location.href, lost: window.__lost, open: window.__open, held: window.__gates?.length, focus: document.activeElement?.id,
+      now: ["tr-source", "tr-input", "tm-input"].map((id) => document.getElementById(id)?.value.slice(0, 60)),
+      shown: ["tr-results", "tm-export-docx", "tm-export-html"].map((id) => document.getElementById(id)?.textContent.trim().slice(0, 160)) })`).catch(String)));
   }
 };
 const CONVERT = '[onclick="runTranslit()"]';

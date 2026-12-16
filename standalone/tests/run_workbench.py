@@ -5,6 +5,8 @@ Needs Windows, Node.js 22 and an installed browser. ``BST_HEADLESS=1`` runs with
 
 from __future__ import annotations
 
+from collections import deque
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -22,7 +24,22 @@ def main() -> int:
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         script = HERE / "browser" / "workbench.mjs"
-        return subprocess.run(["node", str(script), url, *sys.argv[1:2]], timeout=900, check=False).returncode
+        command = ["node", str(script), url, *sys.argv[1:2]]
+        if not os.environ.get("GITHUB_ACTIONS"):
+            return subprocess.run(command, timeout=900, check=False).returncode
+        # The log can only be read after signing in, an annotation by everybody
+        last: deque[str] = deque(maxlen=25)
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as node:
+            limit = threading.Timer(900, node.kill)
+            limit.start()
+            for line in node.stdout or ():
+                print(line, end="", flush=True)
+                if not line.startswith("PASS"):
+                    last.append(line)
+            limit.cancel()
+        if node.returncode:
+            print("::error::" + "".join(last)[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+        return node.returncode
     finally:
         server.shutdown()
         server.server_close()

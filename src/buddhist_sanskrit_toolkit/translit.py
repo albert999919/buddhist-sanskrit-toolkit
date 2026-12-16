@@ -16,6 +16,7 @@ import re
 import unicodedata
 
 SUPPORTED_SCRIPTS = ("iast", "devanagari", "siddham", "hk", "slp1")
+ROMAN_SCHEMES = ("iast", "hk", "slp1")
 
 SIDDHAM_SIGN_INVOCATION = "\U000115C1"  # 𑗁 SIDDHAM SIGN SIDDHAM
 

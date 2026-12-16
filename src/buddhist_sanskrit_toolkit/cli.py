@@ -22,7 +22,7 @@ from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
 from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts
 from .terminology import audit_terminology, load_terminology
-from .translit import SUPPORTED_SCRIPTS, convert_script
+from .translit import ROMAN_SCHEMES, SUPPORTED_SCRIPTS, convert_script, normalize_roman_width
 from .web import serve_workbench
 
 
@@ -255,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "meter":
             raw = _read_input_text(args.text, args.file)
+            if args.source in ROMAN_SCHEMES:
+                raw = normalize_roman_width(raw)
             _warn_conflicts(find_scheme_conflicts(raw, args.source), "请核对 -s 选项。 / Please check the -s option.")
             res_m = analyze_verse(raw, source_script=args.source, bhs_mode=args.bhs)
             if args.json:

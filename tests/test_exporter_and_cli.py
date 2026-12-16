@@ -1,4 +1,4 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
 import io
 import json
@@ -101,6 +101,17 @@ class TestExporterWebAndCLI(unittest.TestCase):
         # What is not converted is printed as it was written
         for text, want in (("[ZH] ｖａ ॥", "ｖａ ॥"), ("ＡＢＣ", "ＡＢＣ"), ("नमः ॥", "नमः ॥"), ("[DEVA] नमः ॥ ａ", "नमः ॥ ａ"), ("> ａ ॥", "ａ ॥"), ("佛ＡＢ", "佛ＡＢ")):
             self.assertEqual([t.text for t in parse_collation_text(text)[0].lines], [want], text)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = export_html("[IAST] vajｒa ||\n\n[ZH] ｖa ॥", Path(tmp) / "a.html").read_text("utf-8")
+        for want in (*rows, "ｖa ॥"):
+            self.assertIn(want, page)
+        self.assertNotIn("ｒ", page)
+        # "vaj" is a heavy syllable, whichever way its letters were typed
+        for text in ("vajra ||", "vajｒa ॥"):
+            with redirect_stdout(io.StringIO()) as shown, redirect_stderr(io.StringIO()) as warned:
+                self.assertEqual(main(["meter", text]), 0)
+            self.assertIn("(2 syl, 3 mātrā): — ⏑  |  vajra", shown.getvalue())
+            self.assertEqual(warned.getvalue(), "")
 
     def test_draft_lines_in_the_wrong_scheme_are_reported(self) -> None:
         draft = (

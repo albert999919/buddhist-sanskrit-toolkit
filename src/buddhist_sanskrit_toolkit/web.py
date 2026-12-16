@@ -18,12 +18,11 @@ from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
 from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts, first_evidence, has_iast_letters
 from .terminology import audit_terminology, load_terminology
-from .translit import SUPPORTED_SCRIPTS, convert_script, normalize_roman_width
+from .translit import ROMAN_SCHEMES, SUPPORTED_SCRIPTS, convert_script, normalize_roman_width
 
 MAX_BODY_BYTES = 1_048_576  # 1 MiB request payload ceiling
 MAX_RESULT_ITEMS = 500
 MAX_SHOWN_CONFLICTS = 8
-ROMAN_SCHEMES = ("iast", "hk", "slp1")
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 

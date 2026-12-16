@@ -31,13 +31,14 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     { stdio: "ignore" }
   );
   let target;
-  for (let i = 0; i < 60 && !target; i++) {
+  const patience = Date.now() + 60000; // the first start on a fresh computer is slow
+  while (!target && Date.now() < patience) {
     await sleep(250);
     try {
       target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page");
     } catch { /* not up yet */ }
   }
-  if (!target) throw new Error(`${browser} did not start within 15 seconds`);
+  if (!target) throw new Error(`${browser} did not start within a minute`);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
@@ -73,6 +74,7 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
   const open = async (page) => {
     await send("Page.navigate", { url: /^https?:/.test(page) ? page : pathToFileURL(page).href });
     await sleep(1300);
+    if (!(await until(`document.readyState === "complete"`, 30000))) throw new Error("the page did not load: " + page);
     await send("Page.bringToFront");
   };
   const clickAt = async (x, y, count = 1) => {
