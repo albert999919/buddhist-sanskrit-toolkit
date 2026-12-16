@@ -665,7 +665,7 @@
 
   /**
    * The notice for a lecture. A line with HK and SLP1 words has no button that would change it; it is named first, and
-   * the other lines keep theirs. Lines the reader has decided to leave as they are (`state.keptLines`) are not named again
+   * the other lines keep theirs. It can be left as it is, with a button of its own that says so if other lines are named too. Lines the reader has decided to leave as they are (`state.keptLines`) are not named again
    * as long as they stand in the text with the same scheme selected; after that they are asked about anew.
    */
   function checkLecture(text, mode) {
@@ -675,19 +675,20 @@
     const present = new Set(lines.map((_ln, i) => keyOf(i)));
     state.keptLines.forEach((k) => present.has(k) || state.keptLines.delete(k));
     for (const kind of ["mixed", "hk", "slp1", "left"]) found[kind] = found[kind].filter((i) => !state.keptLines.has(keyOf(i)));
-    const keep = (idx) => ({
-      label: "不改，照现在这样排",
+    const keep = (idx, label = "不改，照现在这样排") => ({
+      label,
       run: () => {
         if (!state.pendingLecture) idx.forEach((i) => state.keptLines.add(keyOf(i)));
         refreshLecturePreview();
       },
     });
-    const rest = checkOtherLines(lines, found, mode, keep);
+    const rest = checkOtherLines(lines, found, mode, (idx) => keep(idx, found.mixed.length ? "不改其余提到的行" : undefined));
     if (!found.mixed.length) return rest;
     const line = lines[found.mixed[0]];
     const said = `「${line.trim()}」${Check.describeMixedLine(line, mode)}`;
-    if (!rest) return { level: "warn", text: said, actions: [keep(found.mixed.slice(0, 1))] };
-    return { level: "warn", text: `${said}其余各行：${rest.text}`, actions: rest.actions };
+    const named = found.mixed.slice(0, 1);
+    if (!rest) return { level: "warn", text: said, actions: [keep(named)] };
+    return { level: "warn", text: `${said}其余各行：${rest.text}`, actions: [...rest.actions, keep(named, "不改混写的那一行")] };
   }
 
   function checkOtherLines(lines, { hk, slp1, left, doubts, capitals, plain }, mode, keep) {

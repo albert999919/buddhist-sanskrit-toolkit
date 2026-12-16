@@ -231,7 +231,7 @@ def build_scheme_lines(count: int = 6000) -> list[str]:
         out.append(text)
     english = (
         "Palace Crystal Pali Palm Pala Kalu Gordon Gore Binder Danube Cedar Darma Bava Tarzan Phalanx Earthwork Frozen frozen modernize "
-        "Standardized Pawn Jaw dozen Zazen Zurich Buddha Dharma Bodhi WordPress Krakow Kazakh Baptist Press Book Text Society Guru"
+        "Standardized Pawn Jaw dozen Zazen Zurich Valdez zucchini MSc Buddha Dharma Bodhi WordPress Krakow Kazakh Baptist Press Book Text Society Guru"
     ).split()
     for _ in range(count // 2):  # English and names, alone, beside each other and beside Sanskrit, with and without bars
         words = [rng.choice(english) if rng.random() < 0.7 else convert_script(rng.choice(known), "iast", rng.choice(["hk", "slp1", "iast"]))
@@ -325,7 +325,7 @@ async function main() {{
       tracks: t.split("\\n").map((ln) => docxExp.trackOfLine(ln)),
     }};
   }});
-  const patterns = [check.COMMON_WORD_PARTS, check.HEAD_WORDS];
+  const patterns = [check.COMMON_WORD_PARTS, check.HEAD_WORDS, check.ENGLISH_WORDS];
   process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, checked, patterns }}));
 }}
 main().catch((e) => {{ console.error(e); process.exit(1); }});
@@ -500,7 +500,7 @@ def main() -> None:
             assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
         print(f"PASS: {len(lectures) + len(checked)} random lectures parsed and segmented identically.")
 
-        patterns = [scheme_check._COMMON_RE.pattern, scheme_check._HEAD_WORD_RE.pattern]
+        patterns = [scheme_check._COMMON_RE.pattern, scheme_check._HEAD_WORD_RE.pattern, scheme_check._ENGLISH_RE.pattern]
         assert node_out["patterns"] == patterns, "The lists of frequent words differ"
         orders, kinds = set(), set()
         for line, js in zip(scheme_lines, node_out["readings"], strict=True):

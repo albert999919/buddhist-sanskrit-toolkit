@@ -330,7 +330,7 @@ for (const [t, mode, want] of [
 // Names and English are not taken for SLP1 because of a capital at their head. In a line that is set as Sanskrit, or beside
 // other SLP1 words, such a word is asked about after all, also once a plain line has been tagged.
 for (const t of ["Palace", "Crystal Palace", "1. Crystal Palace", "Pali", "Pali Text Society", "Palm", "Pala", "Gordon", "Binder", "Danube", "Cedar", "Kalu", "Tarzan", "Phalanx",
-  "Earthwork", "Frozen", "Modernized", "Pawn", "Dozen", "Jaw"])
+  "Earthwork", "Frozen", "Modernized", "Pawn", "Dozen", "Jaw", "Zurich 1999", "Kazakhstan", "zucchini", "Anesthetized", "MSc", "Valdez"])
   for (const mode of ["iast", "hk"]) {
     // With HK selected the capital itself is asked about, since it has a value there: G is ṅ
     assert.ok(["", "plain", ...(mode === "hk" ? ["capitals", "doubts"] : [])].includes(kindsOf(t, mode)), t + " / " + mode + ": " + kindsOf(t, mode));

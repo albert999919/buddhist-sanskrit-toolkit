@@ -388,7 +388,12 @@ await guard("append", async () => {
   // The buttons that change the text. Beside them every question has "不改": the reader may decide to leave a line as it is.
   const KEEP = "不改，照现在这样排";
   const allButtons = () => b.ev(`[...document.querySelectorAll("#doc-check button")].map((x) => x.textContent)`);
-  const buttons = async () => (await allButtons()).filter((x) => x !== KEEP).join(" / ");
+  const buttons = async () => (await allButtons()).filter((x) => !x.startsWith("不改")).join(" / ");
+  const press = async (has) => {
+    const n = (await allButtons()).findIndex((x) => x.includes(has));
+    if (n >= 0) await b.click(`#doc-check button:nth-of-type(${n + 1})`);
+    return n >= 0;
+  };
   await b.retype("#doc-input", "oM maRipadme hUM");
   ok("讲义里的 SLP1 行并列两读", /SLP1.*maṇipadme.*HK.*maṛipadme/.test(await buttons()) && (await allButtons()).pop() === KEEP, await b.txt("#doc-check"));
   await b.click("#doc-check button");
@@ -409,6 +414,22 @@ await guard("append", async () => {
   await b.click("#doc-check button");
   ok("其余各行照样一键标注，混写行不动", (await b.val("#doc-input")) === "[HK] kRSNa guDa ||\n\n[HK] oM maNipadme hUM ||\n\n[HK] namaH ||", await b.val("#doc-input"));
   ok("误判的一行照标签读对，其余各行也对", sameRows(bodyRows(await exported("exportLectureDocx")), await rowsFor(["kṛṣṇa guḍa ||", "oṃ maṇipadme hūṃ ||", "namaḥ ||"])), await b.txt("#doc-preview"));
+  // Whatever else is asked about, a line with both kinds of words can be left as it is, by itself
+  for (const [other, rest, hasKeep] of [["vajra", "当普通文句排", false], ["[HK] Namo buddhAya", "大写", false], ["hUM khaM ||", "像是普通键盘", true], ["[IAST] gaxa ||", "没有字母 x", true]]) {
+    await b.retype("#doc-input", "vajra"); // a line that was kept is asked about anew once it has left the text
+    await b.retype("#doc-input", `kSa suKa\n\n${other}`);
+    const before = await allButtons();
+    await press("不改混写的那一行");
+    const after = await b.txt("#doc-check");
+    ok(`混写行与别的提示（${other}）并列时，各有各的「不改」`, before.includes("不改混写的那一行") && before.includes("不改其余提到的行") === hasKeep &&
+      !after.includes("混有两种写法") && after.includes(rest) && (await b.val("#doc-input")) === `kSa suKa\n\n${other}`, before.join(" / ") + " | " + after);
+    if (!hasKeep) continue;
+    await b.retype("#doc-input", "vajra");
+    await b.retype("#doc-input", `kSa suKa\n\n${other}`);
+    await press("不改其余提到的行");
+    const left = await b.txt("#doc-check");
+    ok(`「不改其余提到的行」不动混写行的提示（${other}）`, left.includes("混有两种写法") && !left.includes(rest) && (await allButtons()).join() === KEEP, left);
+  }
   await b.retype("#doc-input", "[HK] kRSNa guḍa ||");
   ok("把那个词写成 IAST，提示即撤下", !/混有两种写法/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
   // With HK selected for the page, or a double bar at the end, the line is Sanskrit and is read as chosen
@@ -430,11 +451,6 @@ await guard("append", async () => {
   const separated = await exported("exportLectureDocx");
   ok("分行改正后，导出的 Word 各行都读对", sameRows(bodyRows(separated), await rowsFor(["oṃ maṇipadme hūṃ ||", "phaṭ ||", "vāṣa ||"])), separated);
   // One line HK, one line SLP1: whichever is settled first, the other is still asked about, and both come out right
-  const press = async (has) => {
-    const n = (await allButtons()).findIndex((x) => x.includes(has));
-    if (n >= 0) await b.click(`#doc-check button:nth-of-type(${n + 1})`);
-    return n >= 0;
-  };
   const PHAT = ["\u{115A3}\u{11598}\u{115BF} \u{115C3}", "फट् ॥", "phaṭ ||"];
   const twice = (body) => sameRows(bodyRows(body), [...PHAT, ...PHAT]);
   await b.retype("#doc-input", "phaT ||\n\nPaw ||");

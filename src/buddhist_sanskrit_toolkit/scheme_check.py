@@ -87,6 +87,11 @@ _HEAD_WORD_RE = re.compile(
     "^(?:phaṭ(?:$|ṭ|iti)|jhaṭit|bhav(?:at[iu]|ant[iuo]|asi$|e[td]$|edi|eyam|eyu|iṣy)|bhagava[tn]|bhuvan[aāe]|bhakṣ|bhikṣ|bhiṣikt"
     "|dharm(?:o$|e[ṇṣ]|asy|oday|a[bcdgjklmnprstv].{3})|dhruvam|dhyey|dhvaja|khaḍg|ghoṣ(?:a$|ay|e[ṇn])|ghaṭ(?:a$|ay|asy|e[ṣn])|ghṛt|chind(?:a$|ay|ant|et$)|bhinda$|phalena$)"
 )
+# English words and names that would pass for Harvard-Kyoto or SLP1, mostly because of a z: Kazakh would be kaśakh. They are
+# what two large English word lists leave over; the first letter is lower-cased before the comparison.
+_ENGLISH_RE = re.compile(
+    "^(?:bAe$|mSc$|exFAT$|anesthetiz|chedzoy|cuzco|ghazvanid|kazakh|khazar|khazis?$|kolkhoz|morbidezza|nazcan?$|podhoretz|rhizocephal|vaduz$|valdez|victoza|ziv$|zucchett|zucchin|zukerman|zukor|zurich)"
+)
 # Aspirates that are frequent in Sanskrit and rare in English
 _ASPIRATE_RE = re.compile("[kbdjṭḍ]h|cch|sth")
 
@@ -124,6 +129,8 @@ def _has_inner_capital(word: str) -> bool:
 
 def _is_ascii_scheme_word(word: str) -> bool:
     """True if the word can hardly be IAST: its capitals (or kf, zw) stand where only Harvard-Kyoto or SLP1 puts them."""
+    if _is_english(word):
+        return False
     if word[0].islower() and _SLP1_LETTERS_RE.fullmatch(word):
         if _SLP1_SMALL_RE.search(word) or (_SLP1_ASPIRATE_RE.search(word) and not re.match("[ie][A-Z]", word)):
             return True  # but not iPad, eBay
@@ -133,6 +140,10 @@ def _is_ascii_scheme_word(word: str) -> bool:
         if not _SLP1_LETTERS_RE.fullmatch(word) or (word[0].isupper() and re.search(r"[A-Z]{3}|[AIUEO]{2}$", word[1:])):
             return False  # OpenXML, BytesIO
     return bool(_INNER_CAPITAL_RE.search(word) or (word[0].islower() and _LOWER_WORD_CAPITAL_RE.search(word)))
+
+
+def _is_english(word: str) -> bool:
+    return bool(_ENGLISH_RE.match(word[0].lower() + word[1:]))
 
 
 @lru_cache(maxsize=8192)
@@ -197,7 +208,7 @@ def _meant(word: str, scheme: str) -> str:
 def _word_scheme(word: str) -> str:
     """Return "hk" or "slp1" if ``word`` makes sense in that scheme only, or an empty string if it cannot be told."""
     hk, slp1 = _word_flaws(word, "hk"), _word_flaws(word, "slp1")
-    if len(word) < 3 or word.isupper() or (hk and slp1):
+    if len(word) < 3 or word.isupper() or (hk and slp1) or _is_english(word):
         return ""
     hk_known, slp1_known = (_familiar(_meant(word, scheme)) for scheme in ("hk", "slp1"))
     if not hk and not slp1:

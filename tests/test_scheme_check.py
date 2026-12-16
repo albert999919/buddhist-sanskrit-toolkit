@@ -135,7 +135,7 @@ class TestSchemeCheck(unittest.TestCase):
         # A capital at the head of a word is no evidence of SLP1 by itself, nor are z and w in English
         english = ("Palace", "Crystal Palace", "Palestine", "Pali", "Pali Text Society", "Palm", "Pala", "Gordon", "Binder", "Binding",
                    "Danube", "Cedar", "Kalu Rinpoche", "Tarzan", "Phalanx", "Earthwork", "Frozen", "frozen", "Modernize", "modernized",
-                   "Standardizing", "Pawn", "pawnbroker", "Dozen", "Jaw", "Zazen", "Cinderella", "WordPress")
+                   "Standardizing", "Pawn", "pawnbroker", "Dozen", "Jaw", "Zazen", "Cinderella", "WordPress", "Zurich", "Kazakhstan", "zucchini", "anesthetized", "MSc", "Valdez")
         for text in english:
             for selected in ("iast", "hk"):
                 self.assertEqual(find_scheme_conflicts(text, selected), [], (text, selected))

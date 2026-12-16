@@ -168,6 +168,11 @@
     "^(?:phaṭ(?:$|ṭ|iti)|jhaṭit|bhav(?:at[iu]|ant[iuo]|asi$|e[td]$|edi|eyam|eyu|iṣy)|bhagava[tn]|bhuvan[aāe]|bhakṣ|bhikṣ|bhiṣikt" +
       "|dharm(?:o$|e[ṇṣ]|asy|oday|a[bcdgjklmnprstv].{3})|dhruvam|dhyey|dhvaja|khaḍg|ghoṣ(?:a$|ay|e[ṇn])|ghaṭ(?:a$|ay|asy|e[ṣn])|ghṛt|chind(?:a$|ay|ant|et$)|bhinda$|phalena$)"
   );
+  // English words and names that would pass for HK or SLP1, mostly because of a z (`_ENGLISH_RE` there): Kazakh would be kaśakh
+  const RE_ENGLISH = new RegExp(
+    "^(?:bAe$|mSc$|exFAT$|anesthetiz|chedzoy|cuzco|ghazvanid|kazakh|khazar|khazis?$|kolkhoz|morbidezza|nazcan?$|podhoretz|rhizocephal|vaduz$|valdez|victoza|ziv$|zucchett|zucchin|zukerman|zukor|zurich)"
+  );
+  const isEnglish = (word) => RE_ENGLISH.test(word[0].toLowerCase() + word.slice(1));
   const RE_ASPIRATE = /[kbdjṭḍ]h|cch|sth/; // frequent in Sanskrit, rare in English
   const RE_ASCII_WORD = /^[A-Za-z~]+$/;
   const RE_HK_WORD = /^[aAiIuURekgGcjJTDNtdnpbmyrlvzSshMHo~]+$/;
@@ -196,6 +201,7 @@
 
   /** True if a word can hardly be IAST. Keep in step with `_is_ascii_scheme_word` in scheme_check.py. */
   function isAsciiSchemeWord(w) {
+    if (isEnglish(w)) return false;
     const small = /^[a-z]/.test(w);
     const slp1 = RE_SLP1_WORD.test(w);
     if (small && slp1 && (RE_SLP1_SMALL.test(w) || (RE_SLP1_ASPIRATE.test(w) && !/^[ie][A-Z]/.test(w)))) return true;
@@ -255,7 +261,7 @@
   function judgeSchemeWord(word) {
     const [hk, slp1] = ["hk", "slp1"].map((s) => wordFlaws(word, s));
     const none = { hk, slp1, only: "" };
-    if (word.length < 3 || word === word.toUpperCase() || (hk && slp1)) return none;
+    if (word.length < 3 || word === word.toUpperCase() || (hk && slp1) || isEnglish(word)) return none;
     const [hkKnown, slp1Known] = ["hk", "slp1"].map((s) => familiar(meant(word, s)));
     let only;
     if (!hk && !slp1) {
@@ -1093,6 +1099,7 @@
     normalizeRomanWidth,
     COMMON_WORD_PARTS: RE_COMMON.source,
     HEAD_WORDS: RE_HEAD_WORD.source,
+    ENGLISH_WORDS: RE_ENGLISH.source,
     misreadWords,
     asciiReadings,
     readingFlaws,
