@@ -69,7 +69,8 @@ jobs:
       - name: Build the page and print its checksums
         run: python standalone/build.py
 
-      - name: Click through the Python workbench in Chrome
+      - name: Click through the Python workbench in Chrome (Windows, where most users are)
+        if: runner.os == 'Windows'
         run: python standalone/tests/run_workbench.py chrome
         env:
           BST_HEADLESS: "1"

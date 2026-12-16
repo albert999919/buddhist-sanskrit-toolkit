@@ -40,7 +40,7 @@ python -X utf8 standalone/tests/test_dual_engine_parity.py
 python -X utf8 standalone/tests/run_real_apps.py 网页路径 输出文件夹
 ```
 
-Python 版网页工作台的浏览器测试也放在这里，共用同一套驱动浏览器的代码。CI 用 Chrome 自动运行，本机可加 `edge`：
+Python 版网页工作台的浏览器测试也放在这里，共用同一套驱动浏览器的代码。只能在 Windows 上运行，CI 用 Chrome 自动跑一遍，本机可把 `chrome` 换成 `edge`：
 
 ```bash
 python -X utf8 standalone/tests/run_workbench.py chrome

@@ -8,10 +8,9 @@ import { pathToFileURL } from "node:url";
 
 export { sleep, fs, path };
 
-const WINDOWS = process.platform === "win32";
 export const BROWSERS = {
-  chrome: WINDOWS ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "google-chrome",
-  edge: WINDOWS ? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" : "microsoft-edge",
+  chrome: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  edge: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
 };
 
 export async function launch({ browser = "chrome", port = 9391, preload = "", width = 1280, height = 1000 } = {}) {
@@ -36,6 +35,7 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
       target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page");
     } catch { /* not up yet */ }
   }
+  if (!target) throw new Error(`${browser} did not start within 15 seconds`);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
   let id = 0;

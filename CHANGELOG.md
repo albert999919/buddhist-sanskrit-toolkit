@@ -12,7 +12,7 @@
 
 ### Added
 - **Choice of Devanāgarī font for Word**: `bst export --deva-font NAME`, the `devanagari_font` argument of `export_docx`, and a menu in the workbench, which starts with Nirmala UI. The default of the command and of the function stays Noto Serif Devanagari.
-- **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Linux and Windows.
+- **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Windows.
 
 The standalone page is edition 第二版三修 and contains the SLP1 and citation fixes; it was not affected by the others.
 

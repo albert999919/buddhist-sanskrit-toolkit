@@ -1,6 +1,6 @@
 """Click through the workbench of the Python package in a real browser: ``python run_workbench.py [chrome|edge]``.
 
-Needs Node.js 22 and an installed browser. ``BST_HEADLESS=1`` runs without a window. The clipboard is not touched.
+Needs Windows, Node.js 22 and an installed browser. ``BST_HEADLESS=1`` runs without a window. The clipboard is not touched.
 """
 
 from __future__ import annotations
