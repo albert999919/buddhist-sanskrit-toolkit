@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import { launch, sleep, fs } from "./lib.mjs";
 import { docxText } from "./docx_text.mjs";
+import { sameRows } from "./rows.mjs";
 
 const page = process.argv[2];
 const browser = process.argv[3] || "chrome";
@@ -250,14 +251,18 @@ const exported = async (name) => {
   await b.click(on(name), 600);
   return docxText(fs.readFileSync(await b.newFile(had)));
 };
+/** What stands in a Word file or a preview, row by row: every line of IAST as Siddham, Devanagari and IAST, other rows as given. */
+const rowsFor = (lines, plain = []) => b.ev(`${JSON.stringify(lines)}.flatMap((x) => [BSTTranslit.convertScript(x, "iast", "siddham"), BSTTranslit.convertScript(x, "iast", "devanagari"), x])`).then((x) => x.concat(plain));
+const bodyRows = (text) => text.split("\n").slice(1, -1); // without the title and the end
+const previewRows = () => b.ev(`[...document.querySelectorAll("#doc-preview .pv-text")].map((x) => x.textContent)`);
 const notice = (id) => b.ev(`(() => { const e = document.getElementById("${id}"); return getComputedStyle(e).display === "none" ? "" : e.textContent; })()`);
 
 await guard("each line", async () => {
   await b.ev(`BSTApp.switchTab("translit")`);
-  for (const [scheme, first, second, word] of [
-    ["hk", "Namo bhagavatyai āryaprajñāpāramitāyai ||", "oM maNipadme hUM", "नमो भगवत्यै"],
-    ["slp1", "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||", "hUM", "अमोघ वैरोचन"],
-    ["hk", "a A i I u U", "hūṃ", "अ आ इ ई उ ऊ"],
+  for (const [scheme, first, second, word, then] of [
+    ["hk", "Namo bhagavatyai āryaprajñāpāramitāyai ||", "oM maNipadme hUM", "नमो भगवत्यै आर्यप्रज्ञापारमितायै ॥", "oṃ maṇipadme hūṃ"],
+    ["slp1", "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||", "hUM", "ओं अमोघ वैरोचन महामुद्रा मणिपद्म ज्वल प्रवर्त्तय हूं ॥", "hūṃ"],
+    ["hk", "a A i I u U", "hūṃ", "अ आ इ ई उ ऊ", "hūṃ"],
   ]) {
     await b.choose("#tr-source", scheme);
     await b.retype("#tr-input", first);
@@ -266,7 +271,8 @@ await guard("each line", async () => {
     const both = await columns();
     const doc = await exported("exportQuickSingleDocx");
     ok(`追加一行 ${second} 后，前一行五栏与 Word 都不变（${scheme}）`,
-      alone[1].includes(word) && both.every((t, i) => t.startsWith(alone[i] + "\n")) && alone.slice(0, 3).every((t) => doc.includes(t)), both.join(" / "));
+      alone.length === 5 && alone[1] === word && alone.every((t) => t !== "") && both.every((t, i) => t.startsWith(alone[i] + "\n")) &&
+      sameRows(bodyRows(doc), alone.slice(0, 3).concat(await rowsFor([then]))), both.join(" / ") + doc);
   }
   await b.choose("#tr-source", "hk");
   await b.retype("#tr-input", "A vi ra hūṃ khaṃ ||");
@@ -344,9 +350,10 @@ await guard("lecture draft", async () => {
   await type("x");
   ok("换回示例后又动笔，撤销按钮即撤下", !(await b.ev(`!!document.querySelector("#doc-notice button")`)));
   await b.retype("#doc-input", "[HK] A hūṃ\n[HK] Arya hūṃ");
-  const seen = await b.txt("#doc-preview");
+  const long = await rowsFor(["ā hūṃ", "ārya hūṃ"]);
+  const shown = await previewRows();
   const doc = await exported("exportLectureDocx");
-  ok("标了 [HK] 的行，预览与 Word 都保住长音", [seen, doc].every((t) => t.includes("ā hūṃ") && t.includes("ārya hūṃ") && t.includes("आ हूं")), doc);
+  ok("标了 [HK] 的行，预览与 Word 都保住长音，逐行相同", long[1] === "आ हूं" && sameRows(shown, long) && sameRows(bodyRows(doc), long), doc);
   ok("并说明有两种读法", /两种读法/.test(await notice("doc-check")), await notice("doc-check"));
   await b.click("#doc-check button:nth-of-type(2)");
   ok("讲义里可一键改读短音", (await b.val("#doc-input")) === "[HK] a hūṃ\n[HK] arya hūṃ", await b.val("#doc-input"));
@@ -393,23 +400,23 @@ await guard("append", async () => {
     ok(`讲义同一行混写（${t}）：指出两个词，没有按钮`, (await buttons()) === "" && said.includes(`「${hk}」像 HK`) && said.includes(`「${slp1}」像 SLP1`), said);
     ok("讲义原文没有被改动", (await b.val("#doc-input")) === t, await b.val("#doc-input"));
     const body = await exported("exportLectureDocx");
-    if (t.startsWith("[HK]")) ok("[HK] 行照样导出时，全行照标签按 HK 读", body.includes("oṃ maṛipadme hūṃ phaṭ"), body);
-    else ok("未标记的混写行照样导出时，仍是原来的文字", body.includes(t) && !/[āūṃṇṛṅḥ\u0900-\u097F\u{11580}-\u{115FF}]/u.test(body), body);
+    if (t.startsWith("[HK]")) ok("[HK] 行照样导出时，全行照标签按 HK 读", sameRows(bodyRows(body), await rowsFor(["oṃ maṛipadme hūṃ phaṭ"])), body);
+    else ok("未标记的混写行照样导出时，仍是原来的文字", sameRows(bodyRows(body), [t]), body);
   }
   // Such a line does not stand in the way of the others, and a word written in IAST settles it
   await b.retype("#doc-input", "[HK] kRSNa guDa ||\n\noM maNipadme hUM ||\n\n[HK] namaH ||");
   ok("混写提示与其余各行的按钮并列", /「kRSNa」像 HK.*「guDa」像 SLP1.*若确是 HK 写法，可以不改.*其余各行/.test(await b.txt("#doc-check")) && /标上 \[HK\]/.test(await buttons()), await b.txt("#doc-check"));
   await b.click("#doc-check button");
   ok("其余各行照样一键标注，混写行不动", (await b.val("#doc-input")) === "[HK] kRSNa guDa ||\n\n[HK] oM maNipadme hUM ||\n\n[HK] namaH ||", await b.val("#doc-input"));
-  ok("误判的一行照标签读对", (await exported("exportLectureDocx")).includes("kṛṣṇa guḍa ||"), await b.txt("#doc-preview"));
+  ok("误判的一行照标签读对，其余各行也对", sameRows(bodyRows(await exported("exportLectureDocx")), await rowsFor(["kṛṣṇa guḍa ||", "oṃ maṇipadme hūṃ ||", "namaḥ ||"])), await b.txt("#doc-preview"));
   await b.retype("#doc-input", "[HK] kRSNa guḍa ||");
   ok("把那个词写成 IAST，提示即撤下", !/混有两种写法/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
   // With HK selected for the page, or a double bar at the end, the line is Sanskrit and is read as chosen
-  for (const [mode, t, want] of [["hk", "oM maRipadme hUM phaT", "oṃ maṛipadme hūṃ phaṭ"], ["iast", "oM maRipadme hUM phaT ||", "ओम् मरिपद्मे हुम् फत्"]]) {
+  for (const [mode, t, want] of [["hk", "oM maRipadme hUM phaT", "oṃ maṛipadme hūṃ phaṭ"], ["iast", "oM maRipadme hUM phaT ||", "oM maRipadme hUM phaT ||"]]) {
     await b.choose("#doc-roman-mode", mode);
     await b.retype("#doc-input", t);
     const body = await exported("exportLectureDocx");
-    ok(`讲义选 ${mode.toUpperCase()}，混写行有提示而无按钮，导出照所选方式读`, (await buttons()) === "" && /混有两种写法/.test(await b.txt("#doc-check")) && body.includes(want), body);
+    ok(`讲义选 ${mode.toUpperCase()}，混写行有提示而无按钮，导出照所选方式读`, (await buttons()) === "" && /混有两种写法/.test(await b.txt("#doc-check")) && sameRows(bodyRows(body), await rowsFor([want])), body);
   }
   await b.choose("#doc-roman-mode", "iast");
   // The same words, one kind to a line: two buttons, and the Word file has the right text
@@ -421,16 +428,15 @@ await guard("append", async () => {
   ok("HK 行标上 [HK]，判不出的行另行发问", /^\[HK\] phaT[^]*\nvAza/m.test(await b.val("#doc-input")) && /vāśa.*vāṣa/.test(await buttons()), await b.val("#doc-input"));
   await b.click("#doc-check button:nth-of-type(2)");
   const separated = await exported("exportLectureDocx");
-  ok("分行改正后，导出的 Word 各行都读对", ["oṃ maṇipadme hūṃ", "ओं मणिपद्मे हूं", "phaṭ", "फट्", "vāṣa"].every((x) => separated.includes(x)), separated);
+  ok("分行改正后，导出的 Word 各行都读对", sameRows(bodyRows(separated), await rowsFor(["oṃ maṇipadme hūṃ ||", "phaṭ ||", "vāṣa ||"])), separated);
   // One line HK, one line SLP1: whichever is settled first, the other is still asked about, and both come out right
   const press = async (has) => {
     const n = (await allButtons()).findIndex((x) => x.includes(has));
     if (n >= 0) await b.click(`#doc-check button:nth-of-type(${n + 1})`);
     return n >= 0;
   };
-  const mixedScript = (body) => body.split("\n").filter((x) => /[\u0900-\u097F\u{11580}-\u{115FF}]/u.test(x) && /[A-Za-z]/.test(x));
-  const PHAT = ["phaṭ ||", "फट् ॥", "\u{115A3}\u{11598}\u{115BF}"];
-  const twice = (body) => PHAT.every((x) => body.split(x).length === 3) && !mixedScript(body).length;
+  const PHAT = ["\u{115A3}\u{11598}\u{115BF} \u{115C3}", "फट् ॥", "phaṭ ||"];
+  const twice = (body) => sameRows(bodyRows(body), [...PHAT, ...PHAT]);
   await b.retype("#doc-input", "phaT ||\n\nPaw ||");
   ok("先改 HK 行", await press("标上 [HK]：phaṭ"), (await allButtons()).join());
   ok("只动这一行", (await b.val("#doc-input")) === "[HK] phaT ||\n\nPaw ||", await b.val("#doc-input"));
@@ -460,34 +466,91 @@ await guard("append", async () => {
   await b.retype("#doc-input", "Paw ||");
   ok("那一行离开过文稿，再贴进来时重新发问", /SLP1.*phaṭ/.test(await buttons()), await b.txt("#doc-check"));
   await b.retype("#doc-input", "[IAST] gaxa ||");
-  ok("转写不用的字母会夹在悉昙里，指出是哪个字母", /梵文转写不用的字母 x/.test(await b.txt("#doc-check")) && (await buttons()) === "", await b.txt("#doc-check"));
-  // Every way through the buttons, lines of all three kinds: no text without a warning has Latin letters between the aksharas
-  const walked = await b.ev(`(() => {
-    const ta = document.querySelector("#doc-input"), box = document.querySelector("#doc-check"), bad = [], seen = new Set();
+  ok("这一行的写法里没有的字母会夹在悉昙里，指出是哪个字母、照哪种写法读", /照 IAST 读，IAST 没有字母 x/.test(await b.txt("#doc-check")) && (await buttons()) === "" && (await allButtons()).join() === KEEP, await b.txt("#doc-check"));
+  // A line is checked whatever it begins with: every line that is converted can be asked about
+  for (const t of ["(Paw) ||", "1. Paw ||", "[1] Paw ||", "\"Paw\" ||", "- Paw ||", "|| Paw ||", "\u0965 Paw ||", "1. oM maNipadme hUM ||", "[HK] phaT ||\n\n1. Paw ||"]) {
+    await b.retype("#doc-input", t);
+    ok(`行首有括号、编号或竖线也照样提示（${JSON.stringify(t)}）`, (await b.txt("#doc-check")).includes(`「${t.split("\n").pop()}」像是普通键盘写法`) && /HK/.test(await buttons()) && /SLP1/.test(await buttons()), await b.txt("#doc-check"));
+  }
+  // English is no SLP1. Once the reader says that the line is Sanskrit, it is asked about after all.
+  for (const t of ["Palace", "Crystal Palace", "Pali", "1. Crystal Palace"]) {
+    await b.retype("#doc-input", t);
+    ok(`英文照普通文句排，不当成 SLP1（${t}）`, sameRows(await previewRows(), [t]) && !/像是普通键盘写法|SLP1/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  }
+  await b.retype("#doc-input", "Pala");
+  const asPlain = (await buttons()) === "标上 [IAST]";
+  await b.click("#doc-check button");
+  ok("词首大写的一词，标上 [IAST] 之后即发问", asPlain && (await b.val("#doc-input")) === "[IAST] Pala" && /SLP1.*phala/.test(await buttons()) && (await allButtons()).pop() === KEEP, await b.txt("#doc-check"));
+  await press("按 SLP1 改写成 IAST");
+  ok("照 SLP1 改写即读对", (await b.val("#doc-input")) === "[IAST] phala" && sameRows(await previewRows(), await rowsFor(["phala"])) && !(await allButtons()).length, await b.val("#doc-input"));
+  // Every way through the buttons, lines of all three kinds: each text has its own right rows, and a text without a warning has exactly
+  // these, every one letter for letter. Buttons are pressed only if the reading they show is one of this text.
+  const WORDS = [["phaT", "Paw", "phaṭ"], ["zAnti", "SAnti", "śānti"], ["kRSNa", "kfzRa", "kṛṣṇa"], ["maNDala", "maRqala", "maṇḍala"], ["bhavati", "Bavati", "bhavati"]];
+  const FORMS = ["(@) ||", "1. @ ||", "[1] @ ||", "\"@\" ||", "- @ ||", "|| @ ||", "'@ ||"];
+  const drafts = []; // [text, its lines in IAST]
+  const draft = (...lines) => drafts.push([lines.map((x) => x[0]).join("\n\n"), lines.map((x) => x[1])]);
+  const put = (form, x) => form.replace("@", () => x);
+  WORDS.forEach((a, i) => WORDS.forEach((c, j) => {
+    if (i === j) return;
+    draft([a[0] + " ||", a[2] + " ||"], [c[1] + " ||", c[2] + " ||"]);
+    draft([c[1] + " ||", c[2] + " ||"], [a[0] + " ||", a[2] + " ||"], [a[2] + " ||", a[2] + " ||"]);
+  }));
+  FORMS.forEach((f, k) => WORDS.forEach((a, i) => {
+    const c = WORDS[(i + 1 + (k % 4)) % WORDS.length];
+    draft([put(f, a[0]), put(f, a[2])], [put(f, c[1]), put(f, c[2])]);
+    draft(["[HK] phaT ||", "phaṭ ||"], [put(f, c[1]), put(f, c[2])]);
+  }));
+  const walk = (some) => b.ev(`(() => {
+    const ta = document.querySelector("#doc-input"), box = document.querySelector("#doc-check"), seen = new Set(), states = [];
     const set = (t) => { ta.value = t; ta.dispatchEvent(new Event("input", { bubbles: true })); };
-    const words = [["phaT", "Paw", "phaṭ"], ["zAnti", "SAnti", "śānti"], ["kRSNa", "kfzRa", "kṛṣṇa"], ["maNDala", "maRqala", "maṇḍala"], ["bhavati", "Bavati", "bhavati"]];
-    const right = new Set(words.map((w) => BSTTranslit.convertScript(w[2] + " ||", "iast", "devanagari")));
-    const todo = [];
-    words.forEach((a, i) => words.forEach((c, j) => { if (i !== j) todo.push(a[0] + " ||\\n\\n" + c[1] + " ||", c[1] + " ||\\n\\n" + a[0] + " ||\\n\\n" + a[2] + " ||"); }));
+    const labels = () => [...box.querySelectorAll("button")].map((x) => x.textContent);
+    const todo = ${JSON.stringify(some)}.map(([t, want], k) => [t, want, k]);
     while (todo.length) {
-      const t = todo.pop();
-      if (seen.has(t)) continue;
-      seen.add(t);
+      const [t, want, k] = todo.pop();
+      if (seen.has(k + t)) continue;
+      seen.add(k + t);
       set(t);
-      const warns = box.style.display !== "none" && !/info/.test(box.className);
-      const deva = [...document.querySelectorAll("#doc-preview .pv-devanagari .pv-text")].map((x) => x.textContent);
-      if (!warns && !deva.every((x) => right.has(x))) bad.push(t + " => " + deva.join(" "));
-      [...box.querySelectorAll("button")].map((x) => x.textContent).filter((x) => !x.startsWith("不改")).forEach((label) => {
+      states.push({ t, want, warns: box.style.display !== "none" && !/info/.test(box.className), rows: [...document.querySelectorAll("#doc-preview .pv-text")].map((x) => x.textContent) });
+      labels().filter((x) => !x.startsWith("不改")).forEach((label) => {
         const read = /：(.*)$/.exec(label);
-        if (read && !words.some((w) => read[1].includes(w[2]))) return; // the reader sees that this is not the word
+        if (read && !want.some((w) => w.includes(read[1].replace(/ ?\\|\\|.*$/, "")))) return; // the reader sees that this is not the word
         set(t);
         [...box.querySelectorAll("button")].find((x) => x.textContent === label).click();
-        todo.push(ta.value);
+        todo.push([ta.value, want, k]);
       });
     }
-    return { states: seen.size, bad };
+    return states;
   })()`);
-  ok(`讲义按钮依任意先后点完，要么读对，要么仍有提示（${walked.states} 种文稿）`, walked.states > 60 && walked.bad.length === 0, walked.bad.slice(0, 4).join(" ; "));
+  const right = new Map();
+  for (const [, want] of drafts) right.set(want.join("\n"), await rowsFor(want));
+  const silent = (states) => states.filter((x) => !x.warns);
+  const wrong = (states) => silent(states).filter((x) => !sameRows(x.rows, right.get(x.want.join("\n")))).map((x) => JSON.stringify(x.t) + " => " + x.rows.join(" "));
+  const states = await walk(drafts);
+  const reached = new Set(silent(states).map((x) => x.want.join("\n")));
+  ok(`讲义按钮依任意先后点完，要么三栏逐字都对，要么仍有提示（${drafts.length} 份文稿，${states.length} 种状态，${silent(states).length} 种无提示）`,
+    states.length > 250 && wrong(states).length === 0, wrong(states).slice(0, 4).join(" ; "));
+  ok("每一份文稿都能经按钮改到全对", drafts.every(([, want]) => reached.has(want.join("\n"))), drafts.filter(([, want]) => !reached.has(want.join("\n"))).slice(0, 4).join(" ; "));
+  for (const t of [states.find((x) => !x.warns && x.t.includes("(śānti")), states.find((x) => !x.warns && x.t.includes("1. "))].filter(Boolean).concat({ t: "[HK] (phaT) ||\n\n1. maṇḍala ||", want: ["(phaṭ) ||", "1. maṇḍala ||"] })) {
+    await b.retype("#doc-input", t.t);
+    ok(`导出的 Word 与预览逐行相同（${JSON.stringify(t.t)}）`, sameRows(bodyRows(await exported("exportLectureDocx")), await rowsFor(t.want)), await b.txt("#doc-preview"));
+  }
+  // The same walk must notice what it is there for. Each fault is put into the page, and the walk has to find it.
+  const some = drafts.filter((_x, i) => i % 6 === 0);
+  for (const [what, target, fault] of [
+    ["没有任何行", "BSTDocxExport.parseCollationText", "() => []"],
+    ["少一行", "BSTDocxExport.parseCollationText", "(x) => x.slice(0, -1)"],
+    ["多一行", "BSTDocxExport.parseCollationText", "(x) => x.concat(x.slice(-1))"],
+    ["各行次序颠倒", "BSTDocxExport.parseCollationText", "(x) => x.slice().reverse()"],
+    ["正文截断", "BSTDocxExport.parseCollationText", "(x) => x.map((k) => ({ ...k, lines: k.lines.map((l) => ({ ...l, text: l.text.slice(0, -1) })) }))"],
+    ["换成另一个合法的词", "BSTDocxExport.parseCollationText", "(x) => x.map((k) => ({ ...k, lines: k.lines.map((l) => ({ ...l, text: BSTTranslit.convertScript('bodhi ||', 'iast', l.track) })) }))"],
+    ["不查行首有括号、编号的行", "BSTInputCheck.checkLectureLines", "(x, t) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.filter((i) => /^(\\[(HK|IAST)\\] )?[a-z]/i.test(t.split('\\n')[i]))]))"],
+  ]) {
+    await b.ev(`(() => { const keep = window.__kept = ${target}; ${target} = (...a) => (${fault})(keep(...a), a[0]); })()`);
+    const found = wrong(await walk(some)).length;
+    await b.ev(`(() => { ${target} = window.__kept; })()`);
+    ok(`反例：${what}，同一段遍历会报错`, found > 0, found);
+  }
+  ok("反例撤下后遍历重新全过", wrong(await walk(some)).length === 0);
   await b.retype("#doc-input", "vajra\n\nhUM khaM ||");
   await sleep(500);
   ok("讲义有分行预览", /vajra/.test(await b.ev(`(document.getElementById("doc-preview") || {}).textContent || ""`)));

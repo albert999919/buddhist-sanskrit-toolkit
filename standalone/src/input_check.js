@@ -148,19 +148,25 @@
   const BEFORE_RETROFLEX = setOf("ṭ ḍ ṇ ṣ k"); // what may stand before ṭ ṭh ḍ ḍh besides a vowel or a mark
   // Parts of frequent words, in IAST, letter for letter as in scheme_check.py
   const RE_COMMON = new RegExp(
-      "^(?:khaṃ$|math[aā]|ath[aāo]|kath[aā]|yath|tathā|eṣ[aāo]|ṣaḍ|ṣaṇ|ṣaṣ|ṣaṭ|śar(?:aṇ|īr)|śat(?:ru|ā|e|aṃ|ena)|śaṅk|śast|śanai|śaṃk|śāṃ|śo[bckṣ]|śīr|śīt|śve|śuc|śur|śuk|dhī|ḍām|ḍom|oḍ[iy]|paṭ|naṭ|ghor|chāy)" +
+      "^(?:khaṃ$|math[aā]|ath[aāo]|kath[aā]|yath|tathā|eṣ[aāo]|ṣaḍ|ṣaṇ|ṣaṣṭ|ṣaṭ(?:$|[ckptsṭ])|śar(?:aṇ|īr)|śat(?:ru|ā|e|aṃ|ena)|śaṅk|śast|śanai|śaṃk|śāṃ|śo[bckṣ]|śīr|śīt|śve|śuc(?:[aāi])|śur|śuk|dhī|ḍām|ḍomb|oḍ[iy]|paṭ(?:[āuoṭh]|a(?!n)|e(?:$|ṣ|na))|naṭ(?:[eo]$|ī|a(?:$|[ḥṃmksyr]))|ghor|chāy)" +
       "|b[ou]dh|dharm|dhar[aāo]|dhār|dhātu|dhyā|dhūp|dhruv|dhvaj|sādh|[sāa]mādh|vidh|adhi|adho|adhv|nidh|madhy|medh|mūrdh|krodh|rudh[iry]|badh|dadh|sudh|sidh|udh[aāv]|yudh|vadh" +
       "|bhagav|bhūt|bhūm|bhāv|khād|tathāg|[iy]athā|sarvath|anyath|prath|caturth|arth|mithy|pṛth|nāth|gāth|vīth|rath[aāe]|amogh|megh|ghoṣ|ghaṇṭ|vighn|saṃgh|jaṅgh|ghāt|ghṛt" +
       "|^bhav|bhakt|bhadr|bhairav|bhikṣ|^bhaya|^bhīt|^bhīm|^bhaga[ḥmṃnv]|^bhed[aeio]|^bhind|^bhuvan|^bhasm|^bhoj|^bhr[aā]m|^bhāry|^bhagn|^bhūy|bhrān" +
       "|^khalu|^khinn|^khed[ao]|^khāh|^khyā|^kharv|^khavajr|^khecar|^dhan[auv]|^dhyey|^dhūm|^dhvaṃs|^dhīr|^dhaval|^ched|^ghasmar|^jhag" +
       "|tāthāg|dhipat|paridh|pidh|vyādh|[ait]dhā$|kath(?:y|it)|keś[iī]|mahiṣ|aśok|ratneś|kramaś|śāśvat|śabar|śyām|viśra[mn]|paraśu|aṃśu|viṇmūtr|triṣu|īrṣy|kalmaṣ|niṣp|nairṛt" +
-      "|chind|chatr|phal|phaṭ|sphar|sphur|vairoc|maitr|[aā]iv|prajñ|jñ|maṇ[iḍ]|guṇ|karuṇ|paṭal|paṭṭ|paṭā|paṭh|pāṭh|pīṭh|nāṭ(?:y|ay)|kūṭ|koṭ|kuṭ|puṭ" +
-      "|ghaṭ|jaṭ|lāṭ|vikaṭ|kaṭ[āe]|araṭ|karoṭ|sphuṭ|truṭ|vaṣaṭ|[aā]uṣaṭ|ḍāk|cūḍ|krīḍ|pīḍ|nāḍ[iī]|garuḍ|khaḍg|ṣoḍaś|jhaṭ|(?:^|[^a])tāḍ|jaḍ|gūḍh|dṛḍh|mūḍh|rūḍh|līḍh|gāḍh" +
+      "|chind|chatr|phal|phaṭ|sphar|sphur|vairoc|maitr|[aā]iv|prajñ|jñ|maṇ[iḍ]|guṇ|karuṇ|paṭal|paṭṭ|paṭā|paṭh|pāṭh|pīṭh|nāṭ(?:y|ay)|kūṭ|koṭ(?:[īy]|i(?!tṣ)|a[kry])|kuṭ|puṭ" +
+      "|ghaṭ|jaṭ(?:[āīh]|i[lk]|in(?!g)|a(?:$|[mṃḥ]))|lāṭ|vikaṭ|kaṭ[āe]|varaṭak|karoṭ|sphuṭ|truṭ|vaṣaṭ|[aā]uṣaṭ|ḍāk|cūḍ|krīḍ|pīḍ|nāḍ[iī]|garuḍ|khaḍg|ṣoḍaś|jhaṭ|(?:^|[^a])tāḍ|jaḍ|gūḍh|dṛḍh|mūḍh|rūḍh|līḍh|gāḍh" +
       "|śūny|śānt|śārip|śakt|śiv|śaśi|śir[ao]|śīl|śīrṣ|śatr|śabd|śāk|śās|śaraṇ|śuddh|śubh|śodh(?!aṣ)|śūl|śmaś|śākh|śikh|śaṅkh|śvās|śraddh|śrāv|śrut|śrot|śrī|śre|ślok|śṛṇ|śṛṅ" +
-      "|kāś|deś|(?:^|[^dr])veś[aāeoy]|dveṣ|śvar|kliś|viṃś|triṃś|diś[aāiyoe]|praviś|āviś|āveś|upaviś|viśe|viśv|viśāl|viśār|viśat|aśv|pārśv|darś|sparś|paśy|paśu|pāś[aāeo]|nāś|naś[yt]|vaś[aāīoye]|kuś[aāo]|keś[aāeo]|kośa|kleś" +
-      "|īśv|īśa|raśm|(?:^|[^h])yaś[aā]|daś[aāye]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś" +
-      "|eṣā[mṃ]|eṣ[uv]$|viṣam|viśeṣ|śeṣ|puruṣ|doṣ|roṣ|toṣ|poṣ|tuṣ|duṣ|puṣ|yoṣ|bhāṣ|bhūṣ|bhīṣ|bhiṣ|abhiṣ|harṣ|varṣ|karṣ|niṣ(?:īd|edh|ev|aṇ|ād|y)|kaṣāy|kāṣāy|pāṣāṇ|īṣat|uṣṇ" +
-      "|[^v]iṣy|bhaviṣ|^viṣ(?:a[myṃḥk]|āṇ|āp)|nirviṣ|preṣ|pratyūṣ|[kdmghsv]ṛ[ṣśtd]|nṛty|gṛh|kṣ"
+      "|kāś|deś|(?:^|[^dr])veś[aāeoy]|dveṣ|śvar|kliś|viṃś|triṃś|diś(?:[aāyo]|i(?!n))|(?:^|[^inory])diśe$|diśet|praviś|āviś|āveś|upaviś|aviśet|viśv|viśāl|viśār|viśat|aśv|pārśv|darś|sparś|paśy|paśu|pāś[aāeo]|nāś|naś[yt]|vaś[aāīoye]|(?:^|[^a])kuś[aāo]|akuśal|keś[aāeo]|kośa|kleś" +
+      "|īśv|īśa|raśm|(?:^|[^h])yaś[aā]|daś[aāy]|[āor]daśe|kalaś|aiśān|niśc|aniśa(?:$|[ṃḥm])|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|[aāiuoṃ]śc|[aā]naś" +
+      "|eṣā[mṃ]|eṣ[uv]$|viṣam|viśeṣ|śeṣ|puruṣ|doṣ(?:[aā]|e[ṇṣ])|(?:^|[^r])doṣo|[aiu]doṣe|roṣ(?:[ā]|a(?:$|[ṇṃḥhksvmy])|it|e[ṇṣ])|toṣ|poṣ[aāy]|tuṣ[ṭykpuāaiv]|duṣ|puṣ[ṭpkmyāaeiṇ]|yoṣ|bhāṣ|bhūṣ|bhīṣ|bhiṣ|abhiṣ|harṣ|varṣ|karṣ(?:[aāiīuoṇṭ]|y[aāo])|niṣ(?:īd|edh|ev|aṇ|ād|y)|kaṣāy|kāṣāy|pāṣāṇ|īṣat|uṣṇ" +
+      "|[^v]iṣy|bhaviṣ|^viṣ(?:a[myṃḥk]|āṇ|āp)|nirviṣ|preṣ(?:[aāy]|it)|pratyūṣ|[kdmghsv]ṛ[ṣśtd]|nṛty|gṛh|kṣ"
+  );
+  // Frequent words told by the capital at their head alone, which SLP1 writes for an aspirate (`_HEAD_WORD_RE` there): Paw,
+  // Bavati, Bagavan. Other words of that shape may be names or English: Palace, Pali, Gordon, Binder.
+  const RE_HEAD_WORD = new RegExp(
+    "^(?:phaṭ(?:$|ṭ|iti)|jhaṭit|bhav(?:at[iu]|ant[iuo]|asi$|e[td]$|edi|eyam|eyu|iṣy)|bhagava[tn]|bhuvan[aāe]|bhakṣ|bhikṣ|bhiṣikt" +
+      "|dharm(?:o$|e[ṇṣ]|asy|oday|a[bcdgjklmnprstv].{3})|dhruvam|dhyey|dhvaja|khaḍg|ghoṣ(?:a$|ay|e[ṇn])|ghaṭ(?:a$|ay|asy|e[ṣn])|ghṛt|chind(?:a$|ay|ant|et$)|bhinda$|phalena$)"
   );
   const RE_ASPIRATE = /[kbdjṭḍ]h|cch|sth/; // frequent in Sanskrit, rare in English
   const RE_ASCII_WORD = /^[A-Za-z~]+$/;
@@ -251,9 +257,29 @@
     const none = { hk, slp1, only: "" };
     if (word.length < 3 || word === word.toUpperCase() || (hk && slp1)) return none;
     const [hkKnown, slp1Known] = ["hk", "slp1"].map((s) => familiar(meant(word, s)));
-    if (!hk && !slp1) return (hkKnown === 2) === (slp1Known === 2) ? none : { hk, slp1, only: hkKnown === 2 ? "hk" : "slp1" };
-    const [fits, known] = slp1 ? ["hk", hkKnown] : ["slp1", slp1Known];
-    return known || isAsciiSchemeWord(word) ? { hk, slp1, only: fits } : none;
+    let only;
+    if (!hk && !slp1) {
+      if ((hkKnown === 2) === (slp1Known === 2)) return none;
+      only = hkKnown === 2 ? "hk" : "slp1";
+    } else {
+      only = slp1 ? "hk" : "slp1";
+      // The aspirate of an SLP1 word may be no more than its first letter: WordPress
+      const known = slp1 ? hkKnown : slp1Known < 2 && /^[A-Z]/.test(word) ? 0 : slp1Known;
+      if (!known && !isAsciiSchemeWord(word)) return none;
+    }
+    // Phalanx and Earthwork have letters that HK lacks; the B of Buddha may just start a sentence
+    return hasOther(word[0].toLowerCase() + word.slice(1), only) ? none : { hk, slp1, only };
+  }
+
+  const hasOther = (word, scheme) => T.tokenize(word, scheme, { preserveProtected: false }).some((t) => t.kind === "other");
+
+  /**
+   * True if nothing but the capital at its head speaks for SLP1 (Pala, phala) and the word may as well be a name or English
+   * (Palace, Pali). Such a word counts only beside other SLP1 words or in a line set as Sanskrit. As `_is_head_only` there.
+   */
+  function judgeHeadOnly(word, only) {
+    if (only !== "slp1" || !/^[KGCJWQTDPB][^A-Z]*$/.test(word)) return false;
+    return familiar(T.convertScript(word.toLowerCase(), "slp1", "iast")) < 2 && !RE_HEAD_WORD.test(T.convertScript(word, "slp1", "iast"));
   }
 
   const RE_COMMON_ALL = new RegExp(RE_COMMON.source, "g");
@@ -264,12 +290,13 @@
    *
    * That is a word that can hardly be IAST, and one that makes sense in HK or SLP1 only, if IAST lacks some of its letters
    * (ziva, Paw) or if a frequent word appears in that scheme only (praviSati, BAvayet). "bodhi" is the same in all of
-   * them, and names such as bodhiSattva and DevaDatta are left alone.
+   * them, and names such as bodhiSattva and DevaDatta are left alone. `headWords` adds the words that need support from
+   * their line.
    */
-  function judgeAsIast(w, only) {
+  function judgeAsIast(w, only, headOnly) {
     if (isAsciiSchemeWord(w)) return true;
-    if (!only) return false;
-    if (T.tokenize(w, "iast", { preserveProtected: false }).some((t) => t.kind === "other")) return true;
+    if (!only || headOnly) return false;
+    if (hasOther(w, "iast")) return true;
     const known = w.toLowerCase().match(RE_COMMON_ALL) || [];
     return !RE_CAMEL_CASE.test(w) && (meant(w, only).match(RE_COMMON_ALL) || []).some((p) => !known.includes(p));
   }
@@ -277,14 +304,15 @@
   const judged = new Map(); // the same words come back with every key typed
   /**
    * Flaws of the word in either scheme; `only` is the scheme it makes sense in if it does so in one only; `misread` is
-   * set if it would come out wrong as IAST.
+   * set if it would come out wrong as IAST, `headOnly` if it needs support from its line for that.
    */
   function wordJudgement(word) {
     let j = judged.get(word);
     if (!j) {
       if (judged.size > 20000) judged.clear();
       j = judgeSchemeWord(word);
-      j.misread = judgeAsIast(word, j.only);
+      j.headOnly = judgeHeadOnly(word, j.only);
+      j.misread = judgeAsIast(word, j.only, j.headOnly);
       judged.set(word, j);
     }
     return j;
@@ -292,14 +320,38 @@
 
   const isMisreadAsIast = (w) => wordJudgement(w).misread;
 
+  /** The words of a text that would come out wrong as IAST, as `_misread_words` in scheme_check.py. */
+  function misreadWords(text, sanskrit) {
+    const supported = headWords(text, sanskrit);
+    return asciiWords(plainText(text)).filter((w) => isMisreadAsIast(w) || supported.includes(w));
+  }
+
+  /**
+   * The words told by the capital at their head alone (Pala) that count after all: beside other SLP1 words, and in a line
+   * known to be Sanskrit, by its bars or because the caller says so; in neither case beside HK words or IAST letters.
+   */
+  function headWords(text, sanskrit) {
+    if (!asciiWords(plainText(text)).some((w) => wordJudgement(w).headOnly)) return [];
+    const found = cutLines(text).map((l) => {
+      const plain = plainText(l.raw);
+      const words = asciiWords(plain);
+      const speaks = (scheme) => words.some((w) => wordJudgement(w).only === scheme && !wordJudgement(w).headOnly);
+      if (RE_IAST_ONLY.test(plain) || speaks("hk") || !(sanskrit || plain.includes("|") || speaks("slp1"))) return [];
+      return words.filter((w) => wordJudgement(w).headOnly);
+    });
+    return uniq([].concat(...found));
+  }
+
   /**
    * Words of a line that make sense in HK only and those that do in SLP1 only, as `scheme_evidence` in scheme_check.py.
    * Beside IAST letters a plain word such as "bodhi" is IAST; only words that would be misread as IAST count there.
+   * `sanskrit`: see `headWords`.
    */
-  function schemeEvidence(text) {
+  function schemeEvidence(text, sanskrit) {
     const plain = plainText(text);
-    const words = uniq(asciiWords(plain)).filter((w) => !RE_IAST_ONLY.test(plain) || isMisreadAsIast(w));
-    return { hk: words.filter((w) => wordJudgement(w).only === "hk"), slp1: words.filter((w) => wordJudgement(w).only === "slp1") };
+    const words = uniq(asciiWords(plain)).filter((w) => !wordJudgement(w).headOnly && (!RE_IAST_ONLY.test(plain) || isMisreadAsIast(w)));
+    const of = (scheme) => words.filter((w) => wordJudgement(w).only === scheme);
+    return { hk: of("hk"), slp1: of("slp1").concat(headWords(text, sanskrit)) };
   }
 
   function readingFlaws(plain, scheme) {
@@ -336,7 +388,7 @@
    * `slp1` are its readings for display: long ones are cut where they begin to differ, letters that the scheme does not
    * have are named. `order` has the likelier scheme first. null if every word is the same in both, as in "oM hUM".
    */
-  function asciiReadings(text) {
+  function asciiReadings(text, sanskrit) {
     const plain = plainText(text);
     const words = asciiWords(plain);
     for (const word of words.filter(hasInnerCapital).concat(words)) {
@@ -347,7 +399,7 @@
         const left = lettersLeft(word, scheme);
         return cutWord(read.join(""), differ < 0 ? hk.length : differ) + (left ? `（没有字母 ${left}）` : "");
       };
-      const found = schemeEvidence(text);
+      const found = schemeEvidence(text, sanskrit);
       const balance = found.slp1.length - found.hk.length || readingFlaws(plain, "hk") - readingFlaws(plain, "slp1");
       return { word, hk: show(hk, "hk"), slp1: show(slp1, "slp1"), order: balance > 0 ? ["slp1", "hk"] : ["hk", "slp1"] };
     }
@@ -355,9 +407,9 @@
   }
 
   /** True if some word would come out wrong as IAST: its letters stand where only HK or SLP1 puts them. */
-  function looksAscii(text) {
+  function looksAscii(text, sanskrit) {
     const plain = plainText(text);
-    if (RE_HK_INNER_CAP.test(plain)) return true;
+    if (RE_HK_INNER_CAP.test(plain) || headWords(text, sanskrit).length) return true;
     return asciiWords(plain).some(
       (w) =>
         isMisreadAsIast(w) ||
@@ -931,24 +983,33 @@
   /**
    * Line numbers of a lecture that need a word with the reader:
    * `mixed` HK and SLP1 words in one line, `hk` HK or SLP1 spelling read as IAST, `slp1` SLP1 spelling read as HK,
-   * `left` lines with letters that are no Sanskrit and would stand among the Siddham letters, `doubts` HK lines with a
-   * capital that has two readings, `capitals` HK lines with sentence-case capitals, `plain` untagged letters.
+   * `left` lines with letters that the scheme they are read in does not have, which would stand among the Siddham letters,
+   * `doubts` HK lines with a capital that has two readings, `capitals` HK lines with sentence-case capitals, `plain`
+   * untagged letters.
+   *
+   * Which lines are converted is for `Docx.trackOfLine` to say, whatever they begin with: a bracket, a number, a bar. Prose
+   * is not converted; a sentence of it is named only if two of its words, or half of them, look like keyboard spelling.
    */
   function checkLectureLines(text, mode, Docx) {
+    const known = (ln) => isSetAsSanskrit(ln, mode, Docx);
     const out = { mixed: [], hk: [], slp1: [], left: [], doubts: [], capitals: [], plain: [] };
     const lines = text.split("\n");
-    const isSanskrit = (ln) =>
-      Docx.parseCollationText(ln, { romanInputScript: mode, hkToIast }).some((b) => b.lines.some((l) => l.track === "iast"));
-    const besideIast = mode === "hk" && lines.some((ln) => /^\s*\p{Script=Latin}/u.test(ln) && RE_IAST_ONLY.test(plainText(ln)));
+    const tracks = lines.map((ln) => Docx.trackOfLine(ln, { romanInputScript: mode, hkToIast }));
+    const isRoman = (i) => tracks[i] === "iast" || tracks[i] === "prose";
+    const besideIast = mode === "hk" && lines.some((ln, i) => isRoman(i) && !RE_LINE_TAG.test(ln) && RE_IAST_ONLY.test(plainText(ln)));
     lines.forEach((ln, i) => {
+      if (!isRoman(i)) return;
       const m = RE_LINE_TAG.exec(ln);
-      const body = m ? ln.slice(m[0].length) : ln;
-      if (!m && !/^\s*[\p{Script=Latin}~]/u.test(ln)) return;
+      const body = lineBody(ln);
       const scheme = m ? m[1].toLowerCase() : mode;
-      const untagged = !m && Docx.isUntaggedLatinLine(ln, mode);
-      if (!m && !untagged && !isSanskrit(ln)) return;
-      const ascii = scheme === "iast" && looksAscii(body);
-      const found = schemeEvidence(body);
+      const prose = tracks[i] === "prose";
+      const untagged = prose && Docx.isUntaggedLatinLine(ln, mode);
+      const ascii = scheme === "iast" && looksAscii(body, known(ln));
+      const found = schemeEvidence(body, known(ln));
+      if (prose && !untagged) {
+        const words = scheme === "iast" ? misreadWords(body) : found.slp1;
+        if (!words.length || (uniq(words).length < 2 && 2 * words.length < (plainText(body).match(/\p{L}+/gu) || []).length)) return;
+      }
       if (found.hk.length && found.slp1.length && (ascii || scheme === "hk")) {
         out.mixed.push(i);
       } else if (ascii) {
@@ -967,11 +1028,22 @@
     return out;
   }
 
+  /**
+   * True if a lecture line is known to be Sanskrit before its words are judged: it has a tag, or it is converted as IAST. With
+   * HK selected for the page an untagged line is converted whenever a capital in it has a value, so that tells nothing: Gordon.
+   */
+  function isSetAsSanskrit(line, mode, Docx) {
+    return RE_LINE_TAG.test(line) || (mode !== "hk" && Docx.trackOfLine(line, { romanInputScript: mode, hkToIast }) === "iast");
+  }
+
+  /** A lecture line without its [IAST] or [HK]. Other brackets belong to the text: [1]. */
+  const lineBody = (line) => line.replace(RE_LINE_TAG, "");
+
   /** The scheme that the words of a lecture line speak for: "hk", "slp1", "" if they do not tell, "any" if it makes no difference. */
-  function lineLean(line) {
-    const body = line.replace(RE_LINE_TAG, "");
-    const found = schemeEvidence(body);
-    return found.hk.length ? "hk" : found.slp1.length ? "slp1" : asciiReadings(body) ? "" : "any";
+  function lineLean(line, sanskrit) {
+    const body = lineBody(line);
+    const found = schemeEvidence(body, sanskrit);
+    return found.hk.length ? "hk" : found.slp1.length ? "slp1" : asciiReadings(body, sanskrit) ? "" : "any";
   }
 
   /** The scheme a lecture line is read in: that of its tag, or else the one selected for the page. */
@@ -980,7 +1052,7 @@
     return m ? m[1].toLowerCase() : mode;
   }
 
-  /** Latin letters of a lecture line that stay as they are when it is converted: w, x. */
+  /** Letters of a lecture line that the scheme it is read in does not have, and that stay as they are: x in IAST. */
   function lettersLeftInLine(line, mode) {
     const { read } = readLectureLine(line);
     return lineScheme(line, mode) === "hk" ? unconvertedLetters(read.text, read.source) : unconvertedLetters(read.raw, "iast");
@@ -988,7 +1060,7 @@
 
   function describeMixedLine(line, mode) {
     const ways = lineScheme(line, mode) === "hk" ? "若确是 HK 写法，可以不改。" : "若确是 HK 写法，请自己在行首标上 [HK]。";
-    return mixedLineText("这一行", schemeEvidence(line.replace(RE_LINE_TAG, "")), ways);
+    return mixedLineText("这一行", schemeEvidence(lineBody(line)), ways);
   }
 
   function describeLectureDoubts(lines) {
@@ -1001,12 +1073,12 @@
   }
 
   function tagLine(line, tag) {
-    return `[${tag}] ` + line.replace(RE_LINE_TAG, "").trim();
+    return `[${tag}] ` + lineBody(line).trim();
   }
 
   /** A lecture line written out in IAST, its letters read as SLP1. */
   function slp1LineToIast(line) {
-    return tagLine(rewriteInIast(normalizeRomanWidth(line.replace(RE_LINE_TAG, "")), "slp1"), "IAST");
+    return tagLine(rewriteInIast(normalizeRomanWidth(lineBody(line)), "slp1"), "IAST");
   }
 
   function lowerLineCapitals(line) {
@@ -1020,7 +1092,8 @@
     mapKey,
     normalizeRomanWidth,
     COMMON_WORD_PARTS: RE_COMMON.source,
-    plainWords: (text) => asciiWords(plainText(text)),
+    HEAD_WORDS: RE_HEAD_WORD.source,
+    misreadWords,
     asciiReadings,
     readingFlaws,
     schemeEvidence,
@@ -1032,6 +1105,9 @@
     convertForPage,
     outputLines,
     checkLectureLines,
+    isSetAsSanskrit,
+    lineBody,
+    lineScheme,
     lineLean,
     lettersLeftInLine,
     describeMixedLine,

@@ -2,6 +2,7 @@
 // Started by run_workbench.py. The clipboard is not used.
 import { launch, sleep, fs, path } from "./lib.mjs";
 import { docxText } from "./docx_text.mjs";
+import { sameRows } from "./rows.mjs";
 
 const url = process.argv[2];
 let pass = 0;
@@ -226,6 +227,9 @@ await guard("export", async () => {
     await sleep(300);
     return f ? docxText(fs.readFileSync(f)) : "";
   };
+  const bodyRows = (text) => text.split("\n").slice(1, -1); // without the title and the end
+  const MANI = ["𑖌𑖽 𑖦𑖜𑖰𑖢𑖟𑖿𑖦𑖸 𑖮𑖳𑖽", "ओं मणिपद्मे हूं", "oṃ maṇipadme hūṃ"];
+  const PHAT = ["𑖣𑖘𑖿 𑗃", "फट् ॥", "phaṭ ||"];
   await b.retype("#tm-title", "甲");
   await b.retype("#tm-input", "oM maRipadme hUM");
   await b.click(WORD);
@@ -238,14 +242,14 @@ await guard("export", async () => {
   await pressHeld();
   ok("旧的「照现在的文稿导出」不再起作用", (await b.newFile(before, 1200)) === null);
   const good = await save(WORD);
-  ok("改好后导出的正文读对", good.includes("oṃ maṇipadme hūṃ") && good.includes("ओं मणिपद्मे हूं"), good);
+  ok("改好后导出的正文读对", sameRows(bodyRows(good), MANI), good);
   await b.retype("#tm-title", "乙");
   await b.retype("#tm-input", "kSa hUM");
   before = b.files();
   await b.click(WORD);
   ok("未答复之前不导出", (await has("#tm-anyway-docx")) && (await b.newFile(before, 800)) === null);
   const kept = await save("#tm-anyway-docx");
-  ok("文稿未动时「不改」照样导出", kept.includes("kSa hUM"), kept);
+  ok("文稿未动时「不改」照样导出", sameRows(bodyRows(kept), ["kSa hUM"]), kept);
   await b.retype("#tm-title", "丙"); // a file of the same name would be replaced and not be seen as new
   await b.retype("#tm-input", "[HK] oM maRipadme hUM phaT");
   before = b.files();
@@ -253,19 +257,19 @@ await guard("export", async () => {
   ok("[HK] 行里混有 SLP1，导出前指出两个词", /phaT 像 Harvard-Kyoto.*maRipadme 像 SLP1/.test(await b.txt("#tm-ask-docx")) && (await b.newFile(before, 800)) === null, await b.txt("#tm-export-docx"));
   // "As it is" means as it is: the tag decides how a line is read, and an untagged line stays plain text
   const asTagged = await save("#tm-anyway-docx");
-  ok("[HK] 行不改照样导出，全行照标签按 HK 读", asTagged.includes("oṃ maṛipadme hūṃ phaṭ"), asTagged);
+  ok("[HK] 行不改照样导出，全行照标签按 HK 读", sameRows(bodyRows(asTagged), ["𑖌𑖽 𑖦𑖆𑖂𑖢𑖟𑖿𑖦𑖸 𑖮𑖳𑖽 𑖣𑖘𑖿", "ओं मऋइपद्मे हूं फट्", "oṃ maṛipadme hūṃ phaṭ"]), asTagged);
   for (const t of ["kSa suKa", "oM maNipadme hUM oM maRipadme hUM"]) {
     await b.retype("#tm-title", "混写" + t.length);
     await b.retype("#tm-input", t);
     await b.click(WORD);
     const plain = await save("#tm-anyway-docx");
-    ok(`未标记的混写行（${t}）照样导出，仍是原来的文字`, plain.includes(t) && !/[āūṃṇṛṅḥ\u0900-\u097F\u{11580}-\u{115FF}]/u.test(plain.replace(/^.*生成.*$/gm, "")), plain);
+    ok(`未标记的混写行（${t}）照样导出，仍是原来的文字`, sameRows(bodyRows(plain), [t]), plain);
   }
 
   // A line that would come out with Latin letters between the aksharas is never exported without a question
-  const foreign = (body) => body.split("\n").filter((x) => /[\u0900-\u097F\u{11580}-\u{115FF}]/u.test(x) && /[A-Za-z]/.test(x));
-  for (const [t, word] of [["[HK] phaT ||\n\nPaw ||", "phaṭ"], ["[HK] phaT ||\n\n[HK] Paw ||", "phaṭ"], ["oṃ ziva ||", "śiva"], ["[IAST] gaxa ||", "x"]]) {
-    await b.retype("#tm-title", "残留" + word);
+  for (const [t, word] of [["[HK] phaT ||\n\nPaw ||", "phaṭ"], ["[HK] phaT ||\n\n[HK] Paw ||", "phaṭ"], ["oṃ ziva ||", "śiva"], ["[IAST] gaxa ||", "IAST 没有字母 x"],
+    ["(Paw) ||", "phaṭ"], ["1. Paw ||", "phaṭ"], ["\u0965 kSa ||", "kṣa"], ["[HK] phaT ||\n\n1. oM maNipadme hUM ||", "maṇipadme"]]) {
+    await b.retype("#tm-title", "残留");
     await b.retype("#tm-input", t);
     before = b.files();
     await b.click(WORD);
@@ -274,7 +278,11 @@ await guard("export", async () => {
   await b.retype("#tm-title", "分行改正");
   await b.retype("#tm-input", "[HK] phaT ||\n\n[IAST] phaṭ ||");
   const clean = await save(WORD);
-  ok("两行都改正后不再发问，天城体、悉昙各行不夹拉丁字母", clean.split("फट्").length === 3 && clean.split("\u{115A3}\u{11598}\u{115BF}").length === 3 && foreign(clean).length === 0, clean);
+  ok("两行都改正后不再发问，天城体、悉昙各行不夹拉丁字母", sameRows(bodyRows(clean), [...PHAT, ...PHAT]), clean);
+  await b.retype("#tm-title", "编号与英文");
+  await b.retype("#tm-input", "[HK] 1. (phaT) ||\n\nCrystal Palace\n\nPali Text Society");
+  const numbered = await save(WORD);
+  ok("行首有编号的行照读，英文名不发问、照普通文句排", sameRows(bodyRows(numbered), ["1. (𑖣𑖘𑖿) 𑗃", "१. (फट्) ॥", "1. (phaṭ) ||", "Crystal Palace", "Pali Text Society"]), numbered || (await b.txt("#tm-ask-docx")));
 
   // The draft is changed while the check, or the file itself, is under way
   for (const [name, held] of [["预检", [true]], ["生成文件", [false, true]]]) {
@@ -288,7 +296,7 @@ await guard("export", async () => {
     ok(`${name}期间改稿，旧稿不下载`, (await b.newFile(before, 1200)) === null && (await b.txt("#tm-export-docx")).includes("没有导出"), await b.txt("#tm-export-docx"));
     await b.retype("#tm-title", "新稿" + name);
     const fresh = await save(WORD);
-    ok(`${name}期间改稿后再点，导出的是新稿`, fresh.includes("prajñā") && !fresh.includes("hrīḥ") && (await b.txt("#tm-export-docx")) === "", fresh);
+    ok(`${name}期间改稿后再点，导出的是新稿`, sameRows(bodyRows(fresh), ["𑖌𑖽 𑖢𑖿𑖨𑖕𑖿𑖗𑖯 𑗃", "ओं प्रज्ञा ॥", "oṃ prajñā ||"]) && (await b.txt("#tm-export-docx")) === "", fresh);
   }
   // Two exports on their way, the old draft arriving last
   await b.retype("#tm-title", "先点");

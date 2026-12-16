@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from .linter import _classify_line_as_sanskrit
-from .scheme_check import SchemeConflict, _blank_protected_spans, check_line, conflicts_in_lines, leftover_conflict
+from .scheme_check import SchemeConflict, _blank_protected_spans, _misread_words, conflicts_in_lines, leftover_conflict
 from .translit import convert_script
 
 FONT_LATIN = "Times New Roman"
@@ -123,6 +123,23 @@ _EXPLICIT_PREFIX_MAP = {
 _EXPLICIT_PREFIX_RE = re.compile(r"^\[(iast|hk|deva|sidd|zh|note)\]\s*(.*)$", re.IGNORECASE)
 
 
+def _untagged_track(line: str) -> str:
+    """The track of a line without a tag: ``iast`` lines are converted, ``prose`` is Latin text that is left as it is.
+
+    ``find_collation_conflicts`` asks here too, so that no line is converted without having been checked.
+    """
+    classes = {_classify_char(c) for c in line}
+    if "siddham" in classes:
+        return "siddham"
+    if "cjk" in classes:
+        return "chinese"
+    if any(0x0904 <= ord(c) <= 0x0963 for c in line):
+        return "devanagari"
+    if _classify_line_as_sanskrit(line) or re.fullmatch(r"[aāiīuūeo][ṃḥ]?(?:\s*\|\|?)?", line.lower()):
+        return "iast"
+    return "prose"
+
+
 def parse_collation_text(
     text: str,
     *,
@@ -194,15 +211,8 @@ def parse_collation_text(
                     blk.lines.append(TrackLine(track, content))
                 continue
 
-            classes = {_classify_char(c) for c in line if _classify_char(c) is not None}
-            has_deva_letter = any(0x0904 <= ord(c) <= 0x0963 for c in line)
-            if "siddham" in classes:
-                blk.lines.append(TrackLine("siddham", line))
-            elif has_deva_letter and "cjk" not in classes:
-                blk.lines.append(TrackLine("devanagari", line))
-            elif "cjk" in classes:
-                blk.lines.append(TrackLine("chinese", line))
-            elif _classify_line_as_sanskrit(line) or re.fullmatch(r"[aāiīuūeo][ṃḥ]?(?:\s*\|\|?)?", line.lower()):
+            track = _untagged_track(line)
+            if track == "iast":
                 emit_sidd = auto_siddham and not has_explicit_sidd
                 _append_iast_with_auto_tracks(
                     blk,
@@ -214,8 +224,8 @@ def parse_collation_text(
                 if prepend_siddham_sign and emit_sidd:
                     siddham_sign_used = True
             else:
-                # Non-Sanskrit Latin prose/metadata line: render in Latin font without transliterating
-                blk.lines.append(TrackLine("chinese", line))
+                # Latin prose or metadata is set beside the Chinese lines, in a Latin font and not transliterated
+                blk.lines.append(TrackLine("chinese" if track == "prose" else track, line))
 
         blocks.append(blk)
 
@@ -228,31 +238,30 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
     Covers ``[HK]`` lines with IAST letters or SLP1 spelling, and lines read as IAST (or kept as plain prose) that
     look like Harvard-Kyoto or SLP1. A prose line is listed if at least two different words, or half of all words,
     look so. Lines that will be converted are also listed if some of their letters cannot be, such as the ``w`` of
-    ``wax``, which would stand among the Siddham letters. Headings, notes and other tracks are left out.
+    ``wax`` in IAST, which would stand among the Siddham letters. Headings, notes and other tracks are left out.
     """
-    lines: list[tuple[int, str, str]] = []
     converted: list[tuple[int, str, str]] = []
-    for number, raw in enumerate(_blank_protected_spans(text).splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith(("#", ">")):
+    prose: list[tuple[int, str, str]] = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        raw = raw.strip()
+        if not raw or raw.startswith(("#", ">")):
             continue
-        m_pref = _EXPLICIT_PREFIX_RE.match(line)
+        line = _blank_protected_spans(raw)  # line by line, as they are converted: two backticks in different lines are no pair
+        m_pref = _EXPLICIT_PREFIX_RE.match(raw)
         if m_pref is not None:
             tag = m_pref.group(1).lower()
             if tag in ("iast", "hk"):
-                lines.append((number, m_pref.group(2), tag))
-                converted.append(lines[-1])
+                converted.append((number, line[m_pref.start(2) :].strip(), tag))
             continue
-        if any(_classify_char(c) not in (None, "latin") for c in line):
-            continue
-        words = re.findall(r"[^\W\d_]+", line)
-        odd = check_line(line, "iast")[0]
-        sanskrit = _classify_line_as_sanskrit(line)
-        if sanskrit or len(set(odd)) >= 2 or 2 * len(odd) >= len(words) > 0:
-            lines.append((number, line, "iast"))
-            if sanskrit:
-                converted.append(lines[-1])
-    found = {c.line: c for c in conflicts_in_lines(lines)}
+        track = _untagged_track(raw)
+        if track == "iast":
+            converted.append((number, line.strip(), "iast"))
+        elif track == "prose":
+            words = re.findall(r"[^\W\d_]+", line)
+            odd = _misread_words(line)
+            if len(set(odd)) >= 2 or 2 * len(odd) >= len(words) > 0:
+                prose.append((number, line.strip(), "iast"))
+    found = {c.line: c for c in [*conflicts_in_lines(converted, sanskrit=True), *conflicts_in_lines(prose)]}
     for number, line, scheme in converted:
         if number not in found and (conflict := leftover_conflict(number, line, scheme)):
             found[number] = conflict

@@ -24,6 +24,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,7 @@ sys.path[:0] = [str(PY_TOOLKIT_SRC), str(PROJECT_ROOT)]
 import build  # noqa: E402
 import buddhist_sanskrit_toolkit  # noqa: E402
 from buddhist_sanskrit_toolkit import __version__ as PY_VERSION, scheme_check  # noqa: E402
-from buddhist_sanskrit_toolkit.exporter import parse_collation_text, segment_by_script  # noqa: E402
+from buddhist_sanskrit_toolkit.exporter import find_collation_conflicts, parse_collation_text, segment_by_script  # noqa: E402
 from buddhist_sanskrit_toolkit.translit import (  # noqa: E402
     CANDRABINDU_IAST,
     CONSONANTS_CANONICAL,
@@ -228,20 +229,40 @@ def build_scheme_lines(count: int = 6000) -> list[str]:
         if rng.random() < 0.3:
             text = " ".join(rng.sample([*text.split(), rng.choice(extra)], k=len(text.split()) + 1))
         out.append(text)
+    english = (
+        "Palace Crystal Pali Palm Pala Kalu Gordon Gore Binder Danube Cedar Darma Bava Tarzan Phalanx Earthwork Frozen frozen modernize "
+        "Standardized Pawn Jaw dozen Zazen Zurich Buddha Dharma Bodhi WordPress Krakow Kazakh Baptist Press Book Text Society Guru"
+    ).split()
+    for _ in range(count // 2):  # English and names, alone, beside each other and beside Sanskrit, with and without bars
+        words = [rng.choice(english) if rng.random() < 0.7 else convert_script(rng.choice(known), "iast", rng.choice(["hk", "slp1", "iast"]))
+                 for _ in range(rng.randint(1, 4))]
+        out.append(" ".join(words) + rng.choice(["", "", " ||", " |"]))
     return out
+
+
+def build_checked_lectures(scheme_lines: list[str], count: int = 4000) -> list[str]:
+    """Lectures whose lines begin and end in all sorts of ways. No line may be converted without having been checked."""
+    rng = random.Random(21)
+    forms = ["{}", "{} ||", "({}) ||", "1. {} ||", "[1] {} ||", '"{}" ||', "'{} ||", "- {} ||", "* {} ||", "\u2022 {} |", "|| {} ||", "| {} |",
+             "\u0965 {} ||", "\u0964 {}", "{} \u0965", "({})", "2) {}", "[IAST] {}", "[HK] ({}) ||", "[HK] {}", "# {}", "> {}", "[ZH] {} ||", "唵 {} ||",
+             "`唵` {} ||", "\u3000{} ||", "{}, {}.", "`{} ||", "{}` ||", "`{}` {} ||"]
+    return ["\n".join(rng.choice(forms).replace("{}", rng.choice(scheme_lines)) for _ in range(rng.randint(1, 4))) for _ in range(count)]
 
 
 def python_readings(line: str) -> list:
     """What both programs must agree on: the faults counted in each reading, the order in which they are offered, the
-    words that speak for either scheme, and those that would be misread as IAST."""
+    words that speak for either scheme, and those that would be misread as IAST; the last three again for a line that is
+    known to be Sanskrit."""
     plain = scheme_check._blank_protected_spans(line)
-    order = [scheme for scheme, _ in scheme_check.ascii_readings(plain)]
-    evidence = [list(words) for words in scheme_check.scheme_evidence(plain).values()]
-    ascii_words = [w for w in scheme_check._ascii_words(plain) if scheme_check._is_misread_as_iast(w)]
-    return [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1"), order, *evidence, ascii_words]
+    found = [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1")]
+    for sanskrit in (False, True):
+        found.append([scheme for scheme, _ in scheme_check.ascii_readings(plain, sanskrit)])
+        found += [list(words) for words in scheme_check.scheme_evidence(plain, sanskrit).values()]
+        found.append(scheme_check._misread_words(plain, sanskrit))
+    return found
 
 
-def run_node_batch(cases: list, lectures: list[str], scheme_lines: list[str], out_docx_path: Path) -> dict:
+def run_node_batch(cases: list, lectures: list[str], scheme_lines: list[str], checked: list[str], out_docx_path: Path) -> dict:
     node_runner = f"""
 const fs = require("fs");
 const translit = require({json.dumps((PROJECT_ROOT / "src" / "translit.js").as_posix())});
@@ -290,18 +311,28 @@ async function main() {{
     autoDevanagari: true, autoSiddham: true, prependSiddhamSign: i % 2 === 1 }}));
   const segs = payload.lectures.map((t) => docxExp.segmentByScript(t));
   const readings = payload.schemeLines.map((t) => {{
-    const r = check.asciiReadings(t);
-    const found = check.schemeEvidence(t);
-    const asciiWords = check.plainWords(t).filter(check.isMisreadAsIast);
-    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"], found.hk, found.slp1, asciiWords, check.looksAscii(t)];
+    const judged = [false, true].map((sanskrit) => {{
+      const r = check.asciiReadings(t, sanskrit);
+      const found = check.schemeEvidence(t, sanskrit);
+      return [r ? r.order : ["hk"], found.hk, found.slp1, check.misreadWords(t, sanskrit)];
+    }});
+    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), ...judged[0], ...judged[1], check.looksAscii(t)];
   }});
-  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, commonWords: check.COMMON_WORD_PARTS }}));
+  const checked = payload.checked.map((t) => {{
+    const found = check.checkLectureLines(t, "iast", docxExp);
+    return {{
+      named: t.split("\\n").map((_ln, i) => Object.keys(found).filter((k) => k !== "plain" && found[k].includes(i)).join()),
+      tracks: t.split("\\n").map((ln) => docxExp.trackOfLine(ln)),
+    }};
+  }});
+  const patterns = [check.COMMON_WORD_PARTS, check.HEAD_WORDS];
+  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, checked, patterns }}));
 }}
 main().catch((e) => {{ console.error(e); process.exit(1); }});
 """
     proc = subprocess.run(
         ["node", "-e", node_runner],
-        input=json.dumps({"cases": cases, "lectures": lectures, "schemeLines": scheme_lines, "outDocx": out_docx_path.as_posix()}),
+        input=json.dumps({"cases": cases, "lectures": lectures, "schemeLines": scheme_lines, "checked": checked, "outDocx": out_docx_path.as_posix()}),
         text=True,
         encoding="utf-8",
         capture_output=True,
@@ -402,11 +433,12 @@ def main() -> None:
     cases = build_cases() + build_random_cases()
     lectures = build_lectures()
     scheme_lines = build_scheme_lines()
+    checked = build_checked_lectures(scheme_lines)
     print(f"Prepared {len(cases):,} transliteration parity cases. Running Node vs Python v{PY_VERSION}...")
 
     tmp_docx = HERE / "_tmp_parity_check.docx"
     try:
-        node_out = run_node_batch(cases, lectures, scheme_lines, tmp_docx)
+        node_out = run_node_batch(cases, lectures + checked, scheme_lines, checked, tmp_docx)
         js_results = node_out["results"]
         assert len(js_results) == len(cases)
 
@@ -457,7 +489,7 @@ def main() -> None:
         assert node_out["parsedBlocks"] == py_blocks, "Collation block parser mismatch!"
         print("PASS: segmentByScript & parseCollationText 100% identical to Python exporter.py!")
 
-        for i, (text, js_blocks, js_segs) in enumerate(zip(lectures, node_out["lectures"], node_out["segs"])):
+        for i, (text, js_blocks, js_segs) in enumerate(zip(lectures + checked, node_out["lectures"], node_out["segs"], strict=True)):
             py_blocks = [
                 {"heading": b.heading, "lines": [{"track": ln.track, "text": ln.text} for ln in b.lines]}
                 for b in parse_collation_text(
@@ -466,9 +498,10 @@ def main() -> None:
             ]
             assert js_blocks == py_blocks, f"Lecture differs: {text!r}"
             assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
-        print(f"PASS: {len(lectures)} random lectures parsed and segmented identically.")
+        print(f"PASS: {len(lectures) + len(checked)} random lectures parsed and segmented identically.")
 
-        assert node_out["commonWords"] == scheme_check._COMMON_RE.pattern, "The list of frequent words differs"
+        patterns = [scheme_check._COMMON_RE.pattern, scheme_check._HEAD_WORD_RE.pattern]
+        assert node_out["patterns"] == patterns, "The lists of frequent words differ"
         orders, kinds = set(), set()
         for line, js in zip(scheme_lines, node_out["readings"], strict=True):
             *js, warned = js
@@ -479,6 +512,25 @@ def main() -> None:
         assert orders == {("hk",), ("hk", "slp1"), ("slp1", "hk")}, orders
         assert len(kinds) == 4, kinds  # words of one scheme, of the other, of both, of none
         print(f"PASS: {len(scheme_lines)} HK/SLP1 lines: readings, order and evidence identical; the page warns wherever Python does.")
+
+        # The two checks of a lecture before it is exported. A converted line that neither names has no Latin letters left
+        named = silent = 0
+        for text, js in zip(checked, node_out["checked"], strict=True):
+            # The page reads IAST letters in an [HK] line as IAST by itself, so there it has nothing to ask; Python reports them
+            found = find_collation_conflicts(text)
+            python = {c.line for c in found}
+            by_page_too = {c.line for c in found if (c.selected, c.suggested) != ("hk", "iast")}
+            named += len(by_page_too)
+            for number, (line, kinds_named, track) in enumerate(zip(text.split("\n"), js["named"], js["tracks"], strict=True), 1):
+                assert kinds_named or number not in by_page_too, f"Only Python names line {number}: {text!r}"
+                if track != "iast" or (kinds_named and number in python):
+                    continue
+                silent += 1
+                for row in (ln for b in parse_collation_text(line) for ln in b.lines if ln.track in ("siddham", "devanagari")):
+                    left = re.search("[A-Za-zÀ-ɏḀ-ỿ]", scheme_check._blank_protected_spans(row.text))
+                    assert not left or (kinds_named and number in python), f"Latin letters without a question: {line!r} -> {row.text!r}"
+        assert named > 2000 and silent > 500, (named, silent)
+        print(f"PASS: {len(checked)} lectures with numbers, brackets and bars: {named} lines named by both, no converted line escapes the check.")
 
         verify_docx_and_odttf(tmp_docx)
         print(

@@ -308,6 +308,14 @@ class TestExporterWebAndCLI(unittest.TestCase):
                 self.assertEqual([c["line"] for c in ask("/api/export-check", {"text": text})["conflicts"]], [line], text)
             for text in ("[HK] phaT ||\n\n[IAST] phaṭ ||", "bodhisattva ||", "[HK] phaT ||\n\n见 https://zA.example/Paw 与 T18n0861"):
                 self.assertEqual(ask("/api/export-check", {"text": text})["conflict_total"], 0, text)
+            # The lines that are checked are the lines that are converted, whatever they begin with
+            for text in ("(Paw) ||", "1. Paw ||", "[1] kSa ||", "\u0965 kSa ||", "\u0964 1. kSa |", "'Paw ||", "| kSa |", "kSa \u0965", "(kSa hUM)", "1. oM maNipadme hUM"):
+                self.assertEqual(ask("/api/export-check", {"text": text})["conflict_total"], 1, text)
+                self.assertEqual([c["line"] for c in ask("/api/export-check", {"text": f"[HK] phaT ||\n{text}"})["conflicts"]], [2], text)
+            for text, line in (("gate `x\nPaw ||\ny` gate", 2), ("```\nPaw ||\n```", 2), ("https://example.org/\nPaw ||", 2)):  # converted line by line
+                self.assertEqual([c["line"] for c in ask("/api/export-check", {"text": text})["conflicts"]], [line], text)
+            for text in ("# (Paw) ||", "> 1. Paw ||", "1. 唵 Paw ||", "`唵` Paw ||", "[ZH] (Paw) ||", "Crystal Palace", "1. Pali Text Society", "(1) bodhisattva ||"):
+                self.assertEqual(ask("/api/export-check", {"text": text})["conflict_total"], 0, text)
             far = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "phaT", "source": "iast"})
             self.assertEqual([(m["scheme"], m["line"], m["word"]) for m in far["mixed"]], [("slp1", 1, "maRipadme"), ("hk", 31, "phaT")])
             last = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "maRi maNi", "source": "iast"})

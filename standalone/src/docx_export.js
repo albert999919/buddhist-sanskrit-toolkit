@@ -234,8 +234,7 @@
     if (!t || /^[#>\[<`~|]/.test(t) || !/[A-Za-z]/.test(t)) return false;
     if (!/^[\t\x20-\x7e\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u2018\u2019]+$/.test(t)) return false;
     if (englishCandidates(t).some((w) => ENGLISH_STOPWORDS.has(w)) || /https?:|@|\d{4}/.test(t)) return false;
-    const blocks = parseCollationText(t, { romanInputScript: romanInputScript || "iast" });
-    return blocks.length === 1 && blocks[0].lines.length === 1 && blocks[0].lines[0].track === "chinese";
+    return trackOfLine(t, { romanInputScript }) === "prose";
   }
 
   const EXPLICIT_PREFIX_MAP = {
@@ -248,6 +247,31 @@
   };
   const EXPLICIT_PREFIX_RE = /^\[(iast|hk|deva|sidd|zh|note)\]\s*(.*)$/i;
   const SINGLE_SEED_RE = /^[aāiīuūeo][ṃḥ]?(?:\s*\|\|?)?$/i;
+  const DEFAULT_HK_TO_IAST = (t) => BSTTranslit.convertScript(t, "hk", "iast");
+
+  /**
+   * The track a line is set in. "iast" lines are converted, those tagged [HK] too; "prose" is Latin text that is left as it
+   * is. The check of a lecture asks here too, so that no line is converted without having been checked.
+   */
+  function trackOfLine(rawLine, { romanInputScript = "iast", hkToIast = DEFAULT_HK_TO_IAST } = {}) {
+    const line = String(rawLine || "").trim();
+    if (line.startsWith("#")) return "heading";
+    if (line.startsWith(">")) return "note";
+    const mPref = EXPLICIT_PREFIX_RE.exec(line);
+    if (mPref) {
+      const track = EXPLICIT_PREFIX_MAP[mPref[1].toLowerCase()];
+      return track === "hk" ? "iast" : track;
+    }
+    const cps = Array.from(line);
+    const classes = new Set(cps.map(classifyChar));
+    if (classes.has("siddham")) return "siddham";
+    if (classes.has("cjk")) return "chinese";
+    if (cps.some((c) => c.codePointAt(0) >= 0x0904 && c.codePointAt(0) <= 0x0963)) return "devanagari";
+    // In HK mode capitals turn into diacritics, so English has to be recognised before conversion.
+    if (romanInputScript === "hk" && englishCandidates(line).some((w) => ENGLISH_ONLY_WORDS.has(w))) return "prose";
+    const iast = romanInputScript === "hk" ? hkToIast(line) : line;
+    return classifyLineAsSanskrit(iast) || SINGLE_SEED_RE.test(iast.toLowerCase()) ? "iast" : "prose";
+  }
 
   function appendIastWithAutoTracks(blk, iastLine, opts) {
     const { autoDevanagari, autoSiddham, useSign } = opts;
@@ -280,7 +304,7 @@
       autoSiddham = true,
       prependSiddhamSign = false,
       romanInputScript = "iast",
-      hkToIast = (t) => BSTTranslit.convertScript(t, "hk", "iast"),
+      hkToIast = DEFAULT_HK_TO_IAST,
     } = options;
     const normalized = String(text === undefined || text === null ? "" : text).trim();
     if (!normalized) return [];
@@ -363,46 +387,17 @@
           continue;
         }
 
-        const cps = Array.from(line);
-        const classes = new Set();
-        let hasDevaLetter = false;
-        for (const c of cps) {
-          const cls = classifyChar(c);
-          if (cls !== null) classes.add(cls);
-          const cp = c.codePointAt(0);
-          if (cp >= 0x0904 && cp <= 0x0963) hasDevaLetter = true;
-        }
-
-        if (classes.has("siddham")) {
-          blk.lines.push({ track: "siddham", text: line });
-        } else if (hasDevaLetter && !classes.has("cjk")) {
-          blk.lines.push({ track: "devanagari", text: line });
-        } else if (classes.has("cjk")) {
-          blk.lines.push({ track: "chinese", text: line });
+        const track = trackOfLine(line, { romanInputScript, hkToIast });
+        if (track === "iast") {
+          const emitSidd = autoSiddham && !hasExplicitSidd;
+          appendIastWithAutoTracks(blk, romanInputScript === "hk" ? hkToIast(line) : line, {
+            autoDevanagari: autoDevanagari && !hasExplicitDeva,
+            autoSiddham: emitSidd,
+            useSign: prependSiddhamSign && !siddhamSignUsed,
+          });
+          if (prependSiddhamSign && emitSidd) siddhamSignUsed = true;
         } else {
-          const candidateIast =
-            romanInputScript === "hk"
-              ? hkToIast(line)
-              : line;
-          // In HK mode capitals turn into diacritics, so English has to be recognised before conversion.
-          const isEnglish =
-            romanInputScript === "hk" &&
-            englishCandidates(line).some((w) => ENGLISH_ONLY_WORDS.has(w));
-          if (
-            !isEnglish &&
-            (classifyLineAsSanskrit(candidateIast) ||
-              SINGLE_SEED_RE.test(candidateIast.toLowerCase()))
-          ) {
-            const emitSidd = autoSiddham && !hasExplicitSidd;
-            appendIastWithAutoTracks(blk, candidateIast, {
-              autoDevanagari: autoDevanagari && !hasExplicitDeva,
-              autoSiddham: emitSidd,
-              useSign: prependSiddhamSign && !siddhamSignUsed,
-            });
-            if (prependSiddhamSign && emitSidd) siddhamSignUsed = true;
-          } else {
-            blk.lines.push({ track: "chinese", text: line });
-          }
+          blk.lines.push({ track: track === "prose" ? "chinese" : track, text: line });
         }
       }
       blocks.push(blk);
@@ -943,6 +938,7 @@
     crc32,
     buildDocxBytes,
     isUntaggedLatinLine,
+    trackOfLine,
     buildWordPasteFragment,
   };
 });

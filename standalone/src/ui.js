@@ -691,16 +691,17 @@
   }
 
   function checkOtherLines(lines, { hk, slp1, left, doubts, capitals, plain }, mode, keep) {
-    const bodyOf = (i) => lines[i].replace(/^\s*\[\w+\]\s*/, "");
+    const isSet = (i) => Check.isSetAsSanskrit(lines[i], mode, Docx);
+    const readingsOf = (i) => Check.asciiReadings(Check.lineBody(lines[i]), isSet(i));
     const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
-    const twoWays = hk.map((i) => Check.asciiReadings(bodyOf(i)));
+    const twoWays = hk.map(readingsOf);
     const at = twoWays.findIndex(Boolean);
     if (at >= 0) {
       // Lines whose words speak for the same scheme as the first one, or that read alike in both, are settled together;
       // a line that does not tell is asked about by itself, with its own two readings.
       const r = twoWays[at];
-      const leans = hk.map((i) => Check.lineLean(lines[i]));
+      const leans = hk.map((i) => Check.lineLean(lines[i], isSet(i)));
       const idx = hk.filter((_i, k) => k === at || leans[k] === "any" || (leans[k] && leans[k] === leans[at]));
       const actions = {
         hk: { label: `标上 [HK]：${r.hk}`, run: () => changeLines(idx, (ln) => Check.tagLine(ln, "HK")) },
@@ -722,7 +723,7 @@
       };
     }
     if (slp1.length) {
-      const r = slp1.map((i) => Check.asciiReadings(bodyOf(i))).filter(Boolean)[0];
+      const r = slp1.map(readingsOf).filter(Boolean)[0];
       return {
         level: "warn",
         text: `${quote(slp1)}按 HK 读不像梵文，像是 SLP1 写法：「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}。请核对。`,
@@ -731,9 +732,10 @@
     }
     if (left.length) {
       const letters = Check.lettersLeftInLine(lines[left[0]], mode).slice(0, 8).join(" ");
+      const scheme = Check.lineScheme(lines[left[0]], mode).toUpperCase();
       return {
         level: "warn",
-        text: `${quote(left.slice(0, 1))}里有梵文转写不用的字母 ${letters}，会原样夹在悉昙字与天城体里。请核对原文。`,
+        text: `${quote(left.slice(0, 1))}现在照 ${scheme} 读，${scheme} 没有字母 ${letters}，会原样夹在悉昙字与天城体里。请核对原文与写法。`,
         actions: [keep(left.slice(0, 1))],
       };
     }

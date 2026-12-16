@@ -2,6 +2,7 @@ import unittest
 
 from pathlib import Path
 
+from buddhist_sanskrit_toolkit.exporter import find_collation_conflicts
 from buddhist_sanskrit_toolkit.scheme_check import (
     _is_misread_as_iast, ascii_readings, describe_conflicts, find_scheme_conflicts, first_evidence, leftover_conflict, scheme_evidence,
 )
@@ -118,7 +119,7 @@ class TestSchemeCheck(unittest.TestCase):
 
     def test_words_that_would_be_read_wrongly_as_iast(self) -> None:
         # One test decides both whether a word speaks for a scheme beside IAST letters and whether its line needs attention
-        for word in ("Paw", "ziva", "phaT", "maRi", "Bavati", "Bagavan", "Kalu", "praviSati", "BAvayet", "SAntiM", "kSa"):
+        for word in ("Paw", "ziva", "phaT", "maRi", "Bavati", "Bagavan", "Darmezu", "praviSati", "BAvayet", "SAntiM", "kSa"):
             self.assertTrue(_is_misread_as_iast(word), word)
         # Right as it stands, or no Sanskrit: never to be rewritten
         for word in ("bodhi", "buddha", "Bodhi", "bodhiSattva", "vajra", "bhavati", "McDonald", "DevaDatta", "GuhyaSamaja", "This", "Guru",
@@ -130,6 +131,26 @@ class TestSchemeCheck(unittest.TestCase):
             for selected in ("iast", "hk", "slp1"):
                 self.assertTrue(find_scheme_conflicts(text, selected), (text, selected))
 
+    def test_names_and_english_are_left_alone(self) -> None:
+        # A capital at the head of a word is no evidence of SLP1 by itself, nor are z and w in English
+        english = ("Palace", "Crystal Palace", "Palestine", "Pali", "Pali Text Society", "Palm", "Pala", "Gordon", "Binder", "Binding",
+                   "Danube", "Cedar", "Kalu Rinpoche", "Tarzan", "Phalanx", "Earthwork", "Frozen", "frozen", "Modernize", "modernized",
+                   "Standardizing", "Pawn", "pawnbroker", "Dozen", "Jaw", "Zazen", "Cinderella", "WordPress")
+        for text in english:
+            for selected in ("iast", "hk"):
+                self.assertEqual(find_scheme_conflicts(text, selected), [], (text, selected))
+            self.assertEqual(find_collation_conflicts(text), [], text)
+        # In a line set as Sanskrit, or beside other SLP1 words, such a word is asked about after all
+        for text in ("Pala ||", "Pala maRi", "Pala Kalu |"):
+            (found,) = find_scheme_conflicts(text, "iast")
+            self.assertEqual((found.suggested, "Pala" in found.tokens), ("slp1", True), text)
+        for text in ("[IAST] Pala", "[HK] Pala", "(Pala) ||", "Pala ||"):
+            self.assertEqual([c.line for c in find_collation_conflicts(text)], [1], text)
+        # A name beside an HK word is no mixture, and beside IAST letters it is IAST
+        self.assertEqual(scheme_evidence("Pala maNi ||"), {"hk": ("maNi",), "slp1": ()})
+        self.assertEqual(find_scheme_conflicts("Pala āgama ||", "iast"), [])
+        self.assertEqual((scheme_evidence("Pala")["slp1"], scheme_evidence("Pala", sanskrit=True)["slp1"]), ((), ("Pala",)))
+
     def test_letters_left_as_they_are(self) -> None:
         found = leftover_conflict(3, "gaxa ||", "iast")
         self.assertEqual((found.line, found.readings, found.unread), (3, (), (("iast", "x"),)))
@@ -137,6 +158,11 @@ class TestSchemeCheck(unittest.TestCase):
         self.assertIn("x", zh)
         self.assertIn("第 3 行", zh)
         self.assertIn("x", en)
+        # x is ḷ in SLP1, so the letter is named for the scheme the line is read in, not for Sanskrit at large
+        self.assertIn("IAST 没有字母 x", zh)
+        self.assertIn("IAST has no x", en)
+        self.assertNotRegex(zh + en, "不是梵文|not used for Sanskrit")
+        self.assertEqual(convert_script("kxpta", "slp1", "iast"), "kḷpta")
         for text, selected in (("oṃ maṇipadme hūṃ ||", "iast"), ("oM maNipadme hUM ||", "hk"), ("kfta Pala", "slp1"), ("汉文 T08n0251", "iast")):
             self.assertIsNone(leftover_conflict(1, text, selected), text)
 

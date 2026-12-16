@@ -283,6 +283,68 @@ for (const [t, mode, want] of [
   assert.strictEqual(Object.keys(r).filter((k) => r[k].length).join(), want, t + " / " + mode);
 }
 assert.strictEqual(I.tagLine("[IAST] hUM", "HK"), "[HK] hUM");
+
+// The lines that are checked are the lines that are converted, whatever stands before or around the words. Without a notice
+// every row of the lecture has the right text, so it has no Latin letters between the aksharas either.
+const kindsOf = (t, mode) => {
+  const r = I.checkLectureLines(t, mode, D);
+  return Object.keys(r).filter((k) => r[k].length).join();
+};
+const rowsOf = (iast) => [T.convertScript(iast, "iast", "siddham"), T.convertScript(iast, "iast", "devanagari"), iast];
+const lectureRows = (t, mode) => [].concat(...D.parseCollationText(t, { romanInputScript: mode, hkToIast: I.hkToIast }).map((b) => b.lines.map((l) => l.text)));
+{
+  const words = [["phaT", "Paw", "phaṭ"], ["zAnti", "SAnti", "śānti"], ["kRSNa", "kfzRa", "kṛṣṇa"], ["maNDala", "maRqala", "maṇḍala"],
+    ["ziva", "Siva", "śiva"], ["bhavati", "Bavati", "bhavati"], ["maNipadme", "maRipadme", "maṇipadme"], ["phala", "Pala", "phala"]];
+  const forms = ["@ ||", "(@) ||", "1. @ ||", "12) @ ||", "[1] @ ||", "[2a] @ ||", "\"@\" ||", "'@ ||", "\u2019@ ||", "- @ ||", "* @ ||", "\u2022 @ ||", "+ @ ||",
+    "|| @ ||", "| @ |", "\u0965 @ ||", "\u0964 @ ||", "\u3000(@) ||", "\t1. @ ||", "... @ ||", "= @ ||", "& @ ||", "/ @ /||", "@ || 1 ||", "@ (1) ||"];
+  let checked = 0, quiet = 0;
+  for (const form of forms)
+    for (const [hk, slp1, iast] of words)
+      for (const [written, scheme] of [[hk, "hk"], [slp1, "slp1"], [iast, "iast"]])
+        for (const mode of ["iast", "hk"])
+          for (const tag of ["", "[IAST] ", "[HK] "])
+            for (const before of ["", "[HK] phaT ||\n", "[IAST] phaṭ ||\n\n"]) {
+              const t = before + tag + form.replace("@", written);
+              // HK lines come out with one form of the bars and the avagraha; that is no matter of reading
+              const level = (rows) => rows.map((x) => I.normalizeRomanWidth(x).replace("\u2019", "'"));
+              const want = level((before ? rowsOf("phaṭ ||") : []).concat(rowsOf(form.replace("@", iast).trim())));
+              const got = level(lectureRows(t, mode));
+              checked++;
+              if (["", "plain"].includes(kindsOf(t, mode))) {
+                quiet++;
+                if (scheme === "slp1" && written === "Siva") continue; // Siva may be a name; SLP1 writes no aspirate there
+                assert.deepStrictEqual(got, want, "wrong without a notice: " + JSON.stringify([t, mode]));
+              }
+            }
+  assert.ok(quiet > 4000 && checked - quiet > 4000, [checked, quiet].join());
+}
+for (const [t, mode, want] of [
+  ["(Paw) ||", "iast", "hk"], ["1. Paw ||", "iast", "hk"], ["1. oM maNipadme hUM ||", "iast", "hk"], ["[HK] phaT ||\n1. Paw ||", "iast", "hk"],
+  ["1. phaT Paw ||", "iast", "mixed"], ["(oM maRipadme hUM) ||", "hk", "slp1"], ["(Namo ratnatrayAya) ||", "hk", "capitals"], ["1. [x] ||", "iast", "left"],
+  ["1. kSa hUM", "iast", "hk"], ["(kSa hUM)", "iast", "hk"], ["[1] kSa hUM", "iast", "hk"], ["kSa \u0965", "iast", "hk"], ["1. vajra", "iast", "plain"],
+  ["1. oṃ maṇipadme hūṃ ||", "iast", ""], ["(1) bodhisattva ||", "iast", ""], ["1. The Heart Sutra", "iast", ""], ["# (Paw) ||", "iast", ""],
+  ["> 1. Paw ||", "iast", ""], ["1. 唵 Paw ||", "iast", ""], ["[ZH] 1. Paw ||", "iast", ""], ["1. `Paw` ||", "iast", ""], ["---", "iast", ""], ["12.", "iast", ""],
+  ["(T08n0251, p. 848)", "iast", ""], ["https://zA.example/Paw", "iast", ""], ["", "iast", ""],
+])
+  assert.strictEqual(kindsOf(t, mode), want, t + " / " + mode);
+// Names and English are not taken for SLP1 because of a capital at their head. In a line that is set as Sanskrit, or beside
+// other SLP1 words, such a word is asked about after all, also once a plain line has been tagged.
+for (const t of ["Palace", "Crystal Palace", "1. Crystal Palace", "Pali", "Pali Text Society", "Palm", "Pala", "Gordon", "Binder", "Danube", "Cedar", "Kalu", "Tarzan", "Phalanx",
+  "Earthwork", "Frozen", "Modernized", "Pawn", "Dozen", "Jaw"])
+  for (const mode of ["iast", "hk"]) {
+    // With HK selected the capital itself is asked about, since it has a value there: G is ṅ
+    assert.ok(["", "plain", ...(mode === "hk" ? ["capitals", "doubts"] : [])].includes(kindsOf(t, mode)), t + " / " + mode + ": " + kindsOf(t, mode));
+    // Page 1 converts everything, so it does name letters that IAST lacks (z, w, x, f)
+    if (!/[zwxf]/i.test(t)) assert.ok(!((I.checkInput(t, mode) || {}).actions || []).some((a) => /^(hk|slp1)$/.test(a.source)), t + " / " + mode);
+  }
+for (const [t, want] of [["Pala ||", "hk"], [I.tagLine("Pala", "IAST"), "hk"], ["Pala maRi", "hk"], ["Pala maNi", "hk"], ["Pāli Pala ||", ""]]) assert.strictEqual(kindsOf(t, "iast"), want, t);
+assert.deepStrictEqual(I.schemeEvidence("Pala maNi ||"), { hk: ["maNi"], slp1: [] }); // a name beside an HK word is no mixture
+assert.deepStrictEqual([I.schemeEvidence("Pala"), I.schemeEvidence("Pala", true)], [{ hk: [], slp1: [] }, { hk: [], slp1: ["Pala"] }]);
+for (const t of ["Paw", "Bavati", "ziva", "praviSati", "BAvayet"]) assert.ok(I.isMisreadAsIast(t) && kindsOf(t, "iast") === "hk", t);
+// Letters are named for the scheme the line is read in: x is ḷ in SLP1
+assert.deepStrictEqual([I.lettersLeftInLine("[IAST] kxpta ||", "hk"), I.lineScheme("[IAST] kxpta ||", "hk"), T.convertScript("kxpta", "slp1", "iast")], [["x"], "iast", "kḷpta"]);
+// Only the two tags are taken off: [1] belongs to the text
+assert.deepStrictEqual(["[1] kSa ||", "[HK] [1] kSa ||", " [iast] kSa"].map(I.lineBody), ["[1] kSa ||", "[1] kSa ||", "kSa"]);
 assert.strictEqual(I.slp1LineToIast("[HK] " + LIGHT_SLP1 + " ||"), "[IAST] oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||");
 assert.strictEqual(I.lowerLineCapitals("[HK] Namo buddhAya"), "[HK] namo buddhAya");
 assert.deepStrictEqual(["own", "iast"].map((k) => I.settleLectureLine("[HK] A hūṃ", k)), ["[HK] ā hūṃ", "[HK] a hūṃ"]);
@@ -339,11 +401,17 @@ assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhUM ||", "hk", D).dou
   }
   // The exported file reads HK lines the same way as the preview does.
   const { docxText } = await import("./browser/docx_text.mjs");
-  for (const t of ["Namo bhagavatyai āryaprajñāpāramitāyai ||", "[HK] Namo bhagavatyai āryaprajñāpāramitāyai ||"]) {
-    const opts = { romanInputScript: "hk", hkToIast: I.hkToIast };
-    const body = docxText(Buffer.from(await D.buildDocxBytes(t, opts)));
-    for (const l of D.parseCollationText(t, opts)[0].lines) assert.ok(body.includes(l.text.split(" ")[0]), l.text);
-    assert.ok(body.includes("नमो") && !body.includes("णमो"), body);
+  const { sameRows } = await import("./browser/rows.mjs");
+  const opts = { romanInputScript: "hk", hkToIast: I.hkToIast, title: "T" };
+  const PRAJNA = ["𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖿𑖧𑖹 𑖁𑖨𑖿𑖧𑖢𑖿𑖨𑖕𑖿𑖗𑖯𑖢𑖯𑖨𑖦𑖰𑖝𑖯𑖧𑖹 𑗃", "नमो भगवत्यै आर्यप्रज्ञापारमितायै ॥"];
+  for (const [t, iast] of [["Namo bhagavatyai āryaprajñāpāramitāyai ||", "Namo"], ["[HK] Namo bhagavatyai āryaprajñāpāramitāyai ||", "Namo"],
+    ["1. namo bhagavatyai AryaprajJApAramitAyai ||", "1. namo"]]) {
+    const want = [...PRAJNA, "namo bhagavatyai āryaprajñāpāramitāyai ||"];
+    if (iast.startsWith("1.")) ["1. ", "१. ", "1. "].forEach((n, i) => (want[i] = n + want[i]));
+    const body = docxText(Buffer.from(await D.buildDocxBytes(t, opts))).split("\n");
+    assert.deepStrictEqual([body[0], body.pop()], ["T", ""]);
+    assert.ok(sameRows(body.slice(1), want), JSON.stringify([body, want]));
+    assert.ok(sameRows(lectureRows(t, "hk"), want), JSON.stringify(lectureRows(t, "hk")));
   }
   console.log("PASS: page-only rules");
 })();
