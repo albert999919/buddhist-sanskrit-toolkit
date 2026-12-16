@@ -4,7 +4,7 @@
 
 ### Fixed
 - **SLP1 taken for Harvard-Kyoto (`scheme_check.py`, standalone page)**: `oM maRipadme hUM` was offered as HK only, which gives the wrong `maṛipadme`. Where the two readings differ, both are now shown in IAST, the likelier one first, and nothing is changed until one is chosen. Text read as HK that only makes sense as SLP1, or the reverse, is reported too.
-- **Missed warnings**: Words with a capital inside (`kSa`, `jJa`, `maNipadme`) and untagged mantras without a closing double bar are now reported. Names such as `McDonald`, `OpenXML` and `macOS` are not.
+- **Missed warnings**: Words with a capital inside, in HK (`kSa`, `phaT`, `maNipadme`) or SLP1 (`suKa`, `maRqala`), and untagged mantras without a closing double bar are now reported. Names such as `McDonald`, `OpenXML` and `macOS` are not.
 - **Workbench confirmations (`web.py`)**: A question is tied to the text and settings it was asked about. When either changes, the question is withdrawn and its old buttons do nothing; a late answer of the server no longer replaces a newer result; after changing the scheme the text is checked again. Text that mixes schemes gets no button that would convert all of it in one scheme.
 - **Taishō citations (`translit.py`, standalone page)**: CBETA line heads, fascicle numbers and line ranges (`T08n0251_p0848c21`, `T18n0861_001`, `T39p0626a11-12`) are protected as a whole.
 - **Word export (`exporter.py`)**: The `.docx` no longer opens in the compatibility mode of Word 2007.
@@ -14,7 +14,7 @@
 - **Choice of Devanāgarī font for Word**: `bst export --deva-font NAME`, the `devanagari_font` argument of `export_docx`, and a menu in the workbench, which starts with Nirmala UI. The default of the command and of the function stays Noto Serif Devanagari.
 - **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Windows.
 
-The standalone page is edition 第二版三修 and contains the SLP1 and citation fixes; it was not affected by the others.
+The standalone page is edition 第二版三修 and contains the SLP1 and citation fixes and the added SLP1 words; it was not affected by the others.
 
 ## [0.1.4] - 2026-12-16
 

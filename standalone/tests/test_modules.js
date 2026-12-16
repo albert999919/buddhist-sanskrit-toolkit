@@ -54,6 +54,9 @@ for (const [t, want] of [
   ["kfta", ["slp1 kṛta", "hk kfta"]],
   ["puruza", ["hk puruśa", "slp1 puruṣa"]],
   ["hUM", ["hk "]],
+  ["suKa", ["slp1 sukha", "hk suKa"]],
+  ["budDa", ["slp1 buddha", "hk budḍa"]],
+  ["maRqala", ["slp1 maṇḍala", "hk maṛqala"]],
 ])
   for (const box of ["iast", "devanagari", "siddham"]) {
     if (box !== "iast" && !/[A-Z]/.test(t)) continue;
@@ -72,7 +75,7 @@ assert.strictEqual(action("oM maNipadme hUM", "slp1").source, "hk");
   assert.strictEqual(a.text, "oM maNipadme hUM\noṃ maṇipadme hūṃ");
   assert.strictEqual(I.convertForPage(a.text, "hk", {}).iast, "oṃ maṇipadme hūṃ\noṃ maṇipadme hūṃ");
 }
-for (const t of ["The Heart Sutra, text of the edition", "OpenOffice", "iPhone"]) assert.ok(!I.looksAscii(t), t);
+for (const t of ["The Heart Sutra, text of the edition", "OpenOffice", "iPhone", "iPad", "eBay", "workflow"]) assert.ok(!I.looksAscii(t), t);
 
 assert.ok(I.checkInput("हूं ā", "devanagari") && I.checkInput("\u{115AE}\u{115B3}\u{115BD}ṃ", "siddham"));
 assert.strictEqual(I.checkInput("हूं see p. 3", "devanagari"), null);

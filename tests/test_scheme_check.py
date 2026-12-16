@@ -67,10 +67,13 @@ class TestSchemeCheck(unittest.TestCase):
                         self.assertIn(want.replace(".", "|"), shown)
 
     def test_capitals_inside_a_word(self) -> None:
-        for text in ("kSa", "jJa", "maNi", "oṃ maNipadme hūṃ", "maGgala", "paJca", "kaNTha", "kRta", "varNa", "kfzRa", "prajYA", "gOrI", "kfta"):
+        for text in ("kSa", "jJa", "maNi", "oṃ maNipadme hūṃ", "maGgala", "paJca", "kaNTha", "kRta", "varNa", "kfzRa", "prajYA", "gOrI", "kfta",
+                     "phaT", "puSpa", "doSa", "gRhNa", "paThati", "khaDga",  # HK
+                     "suKa", "boDi", "budDa", "arTa", "aBiDarma", "kaWa", "maRqala", "gfhRa", "paSyati", "praveSayet"):
             with self.subTest(text=text):
                 self.assertEqual(len(find_scheme_conflicts(text, "iast")), 1)
-        names = "McDonald DevOps OpenXML OpenAI macOS LaTeX GitHub JavaScript iPhone VajraRatna guhyaSamaja OM MANI PADME HUM"
+        names = ("McDonald DevOps OpenXML OpenAI macOS LaTeX GitHub JavaScript iPhone iPad eBay workflow VajraRatna guhyaSamaja "
+                 "vajraDhara bodhiSattva OM MANI PADME HUM")
         for scheme in ("iast", "slp1"):
             self.assertEqual(find_scheme_conflicts(names, scheme), [])
 

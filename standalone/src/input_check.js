@@ -140,7 +140,12 @@
   // Spellings that only SLP1 has: vErocana, prajYA, paYca; kfta, dfzwi without any capital
   const RE_SLP1_WORD = /^[aAiIuUfFxXeEoOkKgGNcCjJYwWqQRtTdDnpPbBmyrlLvSzshMH~]+$/;
   const RE_SLP1_CAP = /[kgcjtdnpbmyrlvszh][EO](?!S$)|jY|[aAiIuUeofF]Y[cCjJ]/;
-  const RE_SLP1_SMALL = /[kgvmpbtdBDjhs][fF][tdnkgcjpbmrlvszRwWqQSTDNGKCJPBHM]|z[wWR]/;
+  const RE_SLP1_ASPIRATE =
+    /(?:[aAiIuUfFeEoOMN][KGCJWQTDPB]|kK|gG|cC|jJ|wW|qQ|tT|dD|pP|bB|[gb]D|dB|[rl][KGTDPB]|[nm][TDPB]|Y[CJ]|s[KTP])(?=[aAiIuUfFeEoOyrv])/; // suKa, kaWa
+  const RE_SLP1_SMALL = /[kgvmpbtdBDjhs][fF][tdnkgcjpbmvzhRwWqQSTDNGKCJPBHM]|z[wWR]/;
+
+  // oM, saMgha, hUM, also after a capital: devEH
+  const RE_INNER_CAPITAL = /[A-Za-z][MH](?![aAiIuUReo])|[kgGcjJTDNtdnpbmyrlvzSsh][AIU]/;
 
   const hasInnerCapital = (w) => /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1));
   const asciiWords = (plain) => (plain.match(RE_READ_WORD) || []).filter((w) => RE_ASCII_WORD.test(w));
@@ -209,7 +214,12 @@
   function looksAscii(text) {
     const plain = plainText(text);
     if (RE_HK_INNER_CAP.test(plain)) return true;
-    return asciiWords(plain).some((w) => /^[a-z]/.test(w) && RE_SLP1_WORD.test(w) && (RE_SLP1_CAP.test(w) || RE_SLP1_SMALL.test(w)));
+    return asciiWords(plain).some(
+      (w) =>
+        RE_SLP1_WORD.test(w) &&
+        ((hasInnerCapital(w) && RE_INNER_CAPITAL.test(w)) ||
+          (/^[a-z]/.test(w) && (RE_SLP1_CAP.test(w) || RE_SLP1_SMALL.test(w) || (RE_SLP1_ASPIRATE.test(w) && !/^[ie][A-Z]/.test(w)))))
+    );
   }
 
   const cutWord = (w) => (Array.from(w).length > 24 ? Array.from(w).slice(0, 23).join("") + "…" : w);

@@ -37,9 +37,17 @@ _LOWER_WORD_CAPITAL_RE = re.compile(
     r"|(?<=z)[RwW]|(?<=r)[NR](?=[aAiIuUeo])|(?<=[aAiIuUeoRfE])[NR](?=[aAiIuUeoEO])"  # kfzRa, varNa, maNi, maRi
     r"|(?<=[kgtdpbmhvszjn])R(?=[kgcjtdnpbmyvszTDNGJSMH])"  # kRta, pRthivI
     r"|(?<=[kgcjtdnpbmyrlvszh])[EO](?!S\b)"  # SLP1 ai, au: vErocana, gOrI; not macOS
+    r"|R(?=[wWqQ])|(?<=[gd])R(?=h)|(?<=[aAiIuUeof])S(?=[pkmyv]|[cC][aAiIuUeoy])"  # maRqala, gRhNa, puSpa, paSyati, paScima
+    r"|(?<=[aAiIuUeo])S(?=[aAiIuUeo][MHms]?$|ay[aAe])"  # doSa, deSe, praveSayet; not guhyaSamaja
+    r"|(?<=[aiuAIU])T(?=$|T|h[aAiIuUey])|D(?=g[aAe])"  # phaT, paThati, khaDga
 )
 # SLP1 spellings without any capital: kfta, dfzwi
-_SLP1_SMALL_RE = re.compile(r"[kgvmpbtdBDjhs][fF][tdnkgcjpbmrlvszRwWqQSTDNGKCJPBHM]|z[wWR]")
+_SLP1_SMALL_RE = re.compile(r"[kgvmpbtdBDjhs][fF][tdnkgcjpbmvzhRwWqQSTDNGKCJPBHM]|z[wWR]")
+# SLP1 aspirates: suKa, boDi, budDa, arTa, gacCati
+_SLP1_ASPIRATE_RE = re.compile(
+    r"(?:[aAiIuUfFeEoOMN][KGCJWQTDPB]|kK|gG|cC|jJ|wW|qQ|tT|dD|pP|bB|[gb]D|dB|[rl][KGTDPB]|[nm][TDPB]|Y[CJ]|s[KTP])"
+    r"(?=[aAiIuUfFeEoOyrv])"
+)
 _VOWELS = frozenset("a ā i ī u ū ṛ ṝ ḷ ḹ e ai o au".split())
 _STOPS = frozenset("k g c j ṭ ḍ t d p b".split())
 _DENTALS = frozenset("t th d dh n".split())
@@ -76,8 +84,9 @@ def _has_inner_capital(word: str) -> bool:
 
 def _is_ascii_scheme_word(word: str) -> bool:
     """True if the word can hardly be IAST: its capitals (or kf, zw) stand where only Harvard-Kyoto or SLP1 puts them."""
-    if word[0].islower() and _SLP1_LETTERS_RE.fullmatch(word) and _SLP1_SMALL_RE.search(word):
-        return True
+    if word[0].islower() and _SLP1_LETTERS_RE.fullmatch(word):
+        if _SLP1_SMALL_RE.search(word) or (_SLP1_ASPIRATE_RE.search(word) and not re.match("[ie][A-Z]", word)):
+            return True  # but not iPad, eBay
     if not _has_inner_capital(word):
         return False
     if not _HK_LETTERS_RE.fullmatch(word):

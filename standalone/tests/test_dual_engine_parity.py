@@ -10,6 +10,8 @@
 
 Registered differences (the page is meant to differ from the Python package here):
 - Devanāgarī is bound to Nirmala UI; the Python package names Noto Serif Devanagari unless told otherwise;
+- read as IAST, more words with a capital inside are pointed out (McDonald), because the page goes on converting
+  while the workbench stops and asks;
 - in HK lectures a line with English words ("The Heart Sutra") stays ordinary text.
 On top of the engine the page applies rules of its own (src/input_check.js, checked by test_modules.js): IAST found in
 HK / SLP1 input is read as IAST, empty lines at the start are dropped, and the opening sign stands before the first
@@ -278,7 +280,7 @@ async function main() {{
   const segs = payload.lectures.map((t) => docxExp.segmentByScript(t));
   const readings = payload.schemeLines.map((t) => {{
     const r = check.asciiReadings(t);
-    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"]];
+    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"], check.looksAscii(t)];
   }});
   process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings }}));
 }}
@@ -455,10 +457,12 @@ def main() -> None:
 
         orders = set()
         for line, js in zip(scheme_lines, node_out["readings"], strict=True):
+            *js, warned = js
             assert js == python_readings(line), f"HK/SLP1 judgement differs: {line!r}\n  PY={python_readings(line)}\n  JS={js}"
+            assert warned or not scheme_check.check_line(scheme_check._blank_protected_spans(line), "iast")[0], f"Only Python warns: {line!r}"
             orders.add(tuple(js[2]))
         assert orders == {("hk",), ("hk", "slp1"), ("slp1", "hk")}, orders
-        print(f"PASS: {len(scheme_lines)} HK/SLP1 lines judged and ordered identically.")
+        print(f"PASS: {len(scheme_lines)} HK/SLP1 lines: both readings judged and ordered identically; the page warns wherever Python does.")
 
         verify_docx_and_odttf(tmp_docx)
         print(
