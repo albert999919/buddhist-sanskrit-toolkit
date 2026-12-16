@@ -17,7 +17,7 @@
 - **Source package (`MANIFEST.in`)**: `.gitignore` is included, so the tests pass in an unpacked source package. CI now checks this.
 
 ### Added
-- **Leaving a lecture line as it is (standalone page)**: Every question about a lecture line has the button 「不改，照现在这样排」. It settles that line only, as long as the line stands in the text with the same scheme selected.
+- **Leaving a lecture line as it is (standalone page)**: Questions about the scheme of a lecture line, and about letters no scheme reads, have the button 「不改，照现在这样排」. It settles only the lines named there, as long as they stand in the text with the same scheme selected.
 - **Choice of Devanāgarī font for Word**: `bst export --deva-font NAME`, the `devanagari_font` argument of `export_docx`, and a menu in the workbench, which starts with Nirmala UI. The default of the command and of the function stays Noto Serif Devanagari.
 - **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Windows.
 
