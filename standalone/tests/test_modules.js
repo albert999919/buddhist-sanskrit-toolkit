@@ -89,11 +89,14 @@ for (const [t, a, b] of [[HK1 + " " + SL1, "maNipadme", "maRipadme"], ["kSa suKa
     assert.ok(n.text.includes(`「${a}」像 HK`) && n.text.includes(`「${b}」像 SLP1`) && n.text.includes("分成两行"), s + " " + n.text);
     assert.deepStrictEqual(n.actions, [], t + " / " + s);
   }
-  for (const s of ["devanagari", "siddham"]) assert.deepStrictEqual(I.checkInput(t, s).actions.map((x) => x.source), ["iast"]);
+  for (const s of ["devanagari", "siddham"]) {
+    assert.deepStrictEqual(I.checkInput(t, s).actions, [], t + " / " + s);
+    assert.ok(/没有转写.*分成两行/.test(I.checkInput(t, s).text));
+  }
   for (const ln of [t, "[IAST] " + t, "[HK] " + t]) {
     if (t.includes("\n")) continue;
-    assert.deepStrictEqual(I.checkLectureLines(ln, "iast", D), { mixed: [0], hk: [], slp1: [], doubts: [], capitals: [], plain: [] }, ln);
-    assert.ok(I.describeMixedLine(ln).includes(`「${a}」像 HK`));
+    assert.deepStrictEqual(I.checkLectureLines(ln, "iast", D), { mixed: [0], hk: [], slp1: [], left: [], doubts: [], capitals: [], plain: [] }, ln);
+    assert.ok(I.describeMixedLine(ln, "iast").includes(`「${a}」像 HK`));
   }
 }
 // In different lines: each button changes the lines of one kind only, and both together leave plain IAST.
@@ -285,6 +288,40 @@ assert.strictEqual(I.lowerLineCapitals("[HK] Namo buddhAya"), "[HK] namo buddhAy
 assert.deepStrictEqual(["own", "iast"].map((k) => I.settleLectureLine("[HK] A hūṃ", k)), ["[HK] ā hūṃ", "[HK] a hūṃ"]);
 assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhūṃ ||", "hk", D).doubts, [0]); // beside an IAST line
 assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhUM ||", "hk", D).doubts, []);
+
+// HK, SLP1 and IAST lines together, in every page mode: as long as words of two kinds stand in the text no button reads all of it in one
+// scheme, and whichever way through the buttons is taken, every line ends up right or is still asked about.
+{
+  const words = ["phaṭ", "prajñā", "śānti", "kṛṣṇa", "maṇḍala", "bhavati", "svabhāva", "guṇa", "ghaṇṭā", "puruṣa"];
+  const in_ = (w, s) => T.convertScript(w, "iast", s);
+  const todo = [];
+  words.forEach((a, i) => {
+    const c = words[(i + 3) % words.length], d = words[(i + 5) % words.length];
+    for (const lines of [[[a, "hk"], [c, "slp1"]], [[c, "slp1"], [a, "hk"], [d, "iast"]], [[a, "hk"], [a, "slp1"]], [[d, "iast"], [a, "slp1"]]])
+      for (const mode of ["iast", "hk", "slp1", "siddham"]) todo.push([lines.map(([w, s]) => in_(w, s) + " ||").join("\n"), mode, lines.map(([w]) => w + " ||").join("\n")]);
+  });
+  const seen = new Set();
+  let stopped = 0;
+  while (todo.length) {
+    const [text, mode, right] = todo.pop();
+    if (seen.has(mode + text)) continue;
+    seen.add(mode + text);
+    const note = I.checkInput(text, mode);
+    const actions = (note && note.actions) || [];
+    const ev = text.split("\n").map((ln) => I.schemeEvidence(ln));
+    if (ev.some((e) => e.hk.length) && ev.some((e) => e.slp1.length)) assert.ok(!actions.some((a) => a.source), "reads all in one scheme: " + JSON.stringify([text, mode]));
+    if (!note && mode !== "siddham") {
+      stopped++;
+      assert.strictEqual(I.convertForPage(text, mode, {}).iast, right, "wrong without a notice: " + JSON.stringify([text, mode]));
+    }
+    for (const a of actions) {
+      const read = /：([^（]*)/.exec(a.label);
+      if (read && !right.includes(read[1].replace(" ||", "").trim())) continue; // the reader sees on the button that this is not the word
+      todo.push([a.text === undefined ? text : a.text, a.source || mode, right]);
+    }
+  }
+  assert.ok(seen.size > 250 && stopped > 30, [seen.size, stopped].join());
+}
 
 // The compatibility setting is written with and without an embedded font.
 (async () => {

@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from .linter import _classify_line_as_sanskrit
-from .scheme_check import SchemeConflict, _blank_protected_spans, check_line, conflicts_in_lines
+from .scheme_check import SchemeConflict, _blank_protected_spans, check_line, conflicts_in_lines, leftover_conflict
 from .translit import convert_script
 
 FONT_LATIN = "Times New Roman"
@@ -227,9 +227,11 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
 
     Covers ``[HK]`` lines with IAST letters or SLP1 spelling, and lines read as IAST (or kept as plain prose) that
     look like Harvard-Kyoto or SLP1. A prose line is listed if at least two different words, or half of all words,
-    look so. Headings, notes and other tracks are left out.
+    look so. Lines that will be converted are also listed if some of their letters cannot be, such as the ``w`` of
+    ``wax``, which would stand among the Siddham letters. Headings, notes and other tracks are left out.
     """
     lines: list[tuple[int, str, str]] = []
+    converted: list[tuple[int, str, str]] = []
     for number, raw in enumerate(_blank_protected_spans(text).splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith(("#", ">")):
@@ -239,14 +241,22 @@ def find_collation_conflicts(text: str) -> list[SchemeConflict]:
             tag = m_pref.group(1).lower()
             if tag in ("iast", "hk"):
                 lines.append((number, m_pref.group(2), tag))
+                converted.append(lines[-1])
             continue
         if any(_classify_char(c) not in (None, "latin") for c in line):
             continue
         words = re.findall(r"[^\W\d_]+", line)
         odd = check_line(line, "iast")[0]
-        if _classify_line_as_sanskrit(line) or len(set(odd)) >= 2 or 2 * len(odd) >= len(words) > 0:
+        sanskrit = _classify_line_as_sanskrit(line)
+        if sanskrit or len(set(odd)) >= 2 or 2 * len(odd) >= len(words) > 0:
             lines.append((number, line, "iast"))
-    return conflicts_in_lines(lines)
+            if sanskrit:
+                converted.append(lines[-1])
+    found = {c.line: c for c in conflicts_in_lines(lines)}
+    for number, line, scheme in converted:
+        if number not in found and (conflict := leftover_conflict(number, line, scheme)):
+            found[number] = conflict
+    return [found[number] for number in sorted(found)]
 
 
 def _append_iast_with_auto_tracks(

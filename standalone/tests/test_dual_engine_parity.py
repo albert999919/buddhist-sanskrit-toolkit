@@ -233,11 +233,11 @@ def build_scheme_lines(count: int = 6000) -> list[str]:
 
 def python_readings(line: str) -> list:
     """What both programs must agree on: the faults counted in each reading, the order in which they are offered, the
-    words that speak for either scheme, and those that can hardly be IAST."""
+    words that speak for either scheme, and those that would be misread as IAST."""
     plain = scheme_check._blank_protected_spans(line)
     order = [scheme for scheme, _ in scheme_check.ascii_readings(plain)]
     evidence = [list(words) for words in scheme_check.scheme_evidence(plain).values()]
-    ascii_words = [w for w in scheme_check._ascii_words(plain) if scheme_check._is_ascii_scheme_word(w)]
+    ascii_words = [w for w in scheme_check._ascii_words(plain) if scheme_check._is_misread_as_iast(w)]
     return [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1"), order, *evidence, ascii_words]
 
 
@@ -292,7 +292,7 @@ async function main() {{
   const readings = payload.schemeLines.map((t) => {{
     const r = check.asciiReadings(t);
     const found = check.schemeEvidence(t);
-    const asciiWords = check.plainWords(t).filter(check.isAsciiSchemeWord);
+    const asciiWords = check.plainWords(t).filter(check.isMisreadAsIast);
     return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"], found.hk, found.slp1, asciiWords, check.looksAscii(t)];
   }});
   process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, commonWords: check.COMMON_WORD_PARTS }}));

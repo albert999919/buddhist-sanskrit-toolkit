@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from buddhist_sanskrit_toolkit.scheme_check import (
-    ascii_readings, describe_conflicts, find_scheme_conflicts, first_evidence, scheme_evidence,
+    _is_misread_as_iast, ascii_readings, describe_conflicts, find_scheme_conflicts, first_evidence, leftover_conflict, scheme_evidence,
 )
 from buddhist_sanskrit_toolkit.translit import convert_script
 
@@ -115,6 +115,30 @@ class TestSchemeCheck(unittest.TestCase):
                     self.assertEqual(scheme_evidence(text)[scheme], (text,))
         self.assertEqual([(p["scheme"], p["line"], p["word"]) for p in first_evidence(f"gate\n{slp1}\n{slp1}\n{hk}")],
                          [("slp1", 2, "maRipadme"), ("hk", 4, "maNipadme")])
+
+    def test_words_that_would_be_read_wrongly_as_iast(self) -> None:
+        # One test decides both whether a word speaks for a scheme beside IAST letters and whether its line needs attention
+        for word in ("Paw", "ziva", "phaT", "maRi", "Bavati", "Bagavan", "Kalu", "praviSati", "BAvayet", "SAntiM", "kSa"):
+            self.assertTrue(_is_misread_as_iast(word), word)
+        # Right as it stands, or no Sanskrit: never to be rewritten
+        for word in ("bodhi", "buddha", "Bodhi", "bodhiSattva", "vajra", "bhavati", "McDonald", "DevaDatta", "GuhyaSamaja", "This", "Guru",
+                     "Book", "Tibet", "Buddha", "Dharma", "Peking", "Kashmir", "Press"):
+            self.assertFalse(_is_misread_as_iast(word), word)
+        # Whichever scheme is selected, a text with words of both kinds is reported, beside IAST letters too
+        for text in ("phaT ||\nPaw ||", "oṃ\nziva Paw ||", "oṃ\nziva ||\nPaw ||", "oṃ ziva Paw ||", "ziva maRi"):
+            self.assertEqual({p["scheme"] for p in first_evidence(text)}, {"hk", "slp1"}, text)
+            for selected in ("iast", "hk", "slp1"):
+                self.assertTrue(find_scheme_conflicts(text, selected), (text, selected))
+
+    def test_letters_left_as_they_are(self) -> None:
+        found = leftover_conflict(3, "gaxa ||", "iast")
+        self.assertEqual((found.line, found.readings, found.unread), (3, (), (("iast", "x"),)))
+        zh, en = describe_conflicts([found]).splitlines()
+        self.assertIn("x", zh)
+        self.assertIn("第 3 行", zh)
+        self.assertIn("x", en)
+        for text, selected in (("oṃ maṇipadme hūṃ ||", "iast"), ("oM maNipadme hUM ||", "hk"), ("kfta Pala", "slp1"), ("汉文 T08n0251", "iast")):
+            self.assertIsNone(leftover_conflict(1, text, selected), text)
 
     def test_letters_that_a_scheme_does_not_have(self) -> None:
         (found,) = find_scheme_conflicts("kfta", "iast")

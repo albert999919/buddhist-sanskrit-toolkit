@@ -68,6 +68,7 @@
     pendingPreview: 0,
     pendingLecture: 0,
     pastedOver: false, // the paste under way replaces everything in the box of page 1
+    keptLines: new Set(), // lecture lines that the reader has decided to leave as they are, with the scheme selected then
     lectureAfter: null, // the lecture text that the notice about the last append / clear speaks of
   };
 
@@ -662,18 +663,34 @@
     setTextareaValue(ta, lines.join("\n"));
   }
 
-  /** A line with HK and SLP1 words has no button. It is named first, and the other lines keep theirs. */
+  /**
+   * The notice for a lecture. A line with HK and SLP1 words has no button that would change it; it is named first, and
+   * the other lines keep theirs. Lines the reader has decided to leave as they are (`state.keptLines`) are not named again
+   * as long as they stand in the text with the same scheme selected; after that they are asked about anew.
+   */
   function checkLecture(text, mode) {
     const lines = text.split("\n");
     const found = Check.checkLectureLines(text, mode, Docx);
-    const rest = checkOtherLines(lines, found, mode);
+    const keyOf = (i) => mode + "\n" + lines[i].trim();
+    const present = new Set(lines.map((_ln, i) => keyOf(i)));
+    state.keptLines.forEach((k) => present.has(k) || state.keptLines.delete(k));
+    for (const kind of ["mixed", "hk", "slp1", "left"]) found[kind] = found[kind].filter((i) => !state.keptLines.has(keyOf(i)));
+    const keep = (idx) => ({
+      label: "不改，照现在这样排",
+      run: () => {
+        if (!state.pendingLecture) idx.forEach((i) => state.keptLines.add(keyOf(i)));
+        refreshLecturePreview();
+      },
+    });
+    const rest = checkOtherLines(lines, found, mode, keep);
     if (!found.mixed.length) return rest;
     const line = lines[found.mixed[0]];
-    const said = `「${line.trim()}」${Check.describeMixedLine(line)}`;
-    return { level: "warn", text: rest ? `${said}其余各行：${rest.text}` : said, actions: rest ? rest.actions : [] };
+    const said = `「${line.trim()}」${Check.describeMixedLine(line, mode)}`;
+    if (!rest) return { level: "warn", text: said, actions: [keep(found.mixed.slice(0, 1))] };
+    return { level: "warn", text: `${said}其余各行：${rest.text}`, actions: rest.actions };
   }
 
-  function checkOtherLines(lines, { hk, slp1, doubts, capitals, plain }, mode) {
+  function checkOtherLines(lines, { hk, slp1, left, doubts, capitals, plain }, mode, keep) {
     const bodyOf = (i) => lines[i].replace(/^\s*\[\w+\]\s*/, "");
     const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
@@ -694,14 +711,14 @@
         text:
           `${quote(idx)}像是普通键盘写法，照 IAST 读会丢失长音与带点字母。` +
           `「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}，请照原文的写法选。`,
-        actions: r.order.map((s) => actions[s]),
+        actions: r.order.map((s) => actions[s]).concat(keep(idx)),
       };
     }
     if (hk.length) {
       return {
         level: "warn",
         text: `${quote(hk)}像是普通键盘（HK）写法。若是梵文，请标上 [HK]，否则长音与带点字母会丢失。`,
-        actions: [{ label: "给这些行标上 [HK]", run: () => changeLines(hk, (ln) => Check.tagLine(ln, "HK")) }],
+        actions: [{ label: "给这些行标上 [HK]", run: () => changeLines(hk, (ln) => Check.tagLine(ln, "HK")) }, keep(hk)],
       };
     }
     if (slp1.length) {
@@ -709,7 +726,15 @@
       return {
         level: "warn",
         text: `${quote(slp1)}按 HK 读不像梵文，像是 SLP1 写法：「${r.word}」在 HK 里读 ${r.hk}，在 SLP1 里读 ${r.slp1}。请核对。`,
-        actions: [asSlp1(slp1, r.slp1)],
+        actions: [asSlp1(slp1, r.slp1), keep(slp1)],
+      };
+    }
+    if (left.length) {
+      const letters = Check.lettersLeftInLine(lines[left[0]], mode).slice(0, 8).join(" ");
+      return {
+        level: "warn",
+        text: `${quote(left.slice(0, 1))}里有梵文转写不用的字母 ${letters}，会原样夹在悉昙字与天城体里。请核对原文。`,
+        actions: [keep(left.slice(0, 1))],
       };
     }
     if (doubts.length) {

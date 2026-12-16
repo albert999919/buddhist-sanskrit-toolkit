@@ -30,8 +30,8 @@ _IAST_ONLY_RE = re.compile("[āīūṛṝḷḹṅñṭḍṇśṣṃṁḥēō]
 _HK_LETTERS_RE = re.compile(r"[aAiIuURekgGcjJTDNtdnpbmyrlvzSshMHo~]+")
 _SLP1_LETTERS_RE = re.compile(r"[aAiIuUfFxXeEoOkKgGNcCjJYwWqQRtTdDnpPbBmyrlLvSzshMH~]+")
 # Capitals that can hardly be the start of a compound member: anusvāra or visarga before a consonant or at the end
-# of the word (oM, saMgha, duHkha), and a long vowel after a consonant (hUM, zrI)
-_INNER_CAPITAL_RE = re.compile(r"(?<=[a-zA-Z])[MH](?![aAiIuUReo])|(?<=[kgGcjJTDNtdnpbmyrlvzSsh])[AIU]")
+# of the word (oM, saMgha, duHkha), and a long vowel after a consonant (hUM, zrI; SLP1 KAhi)
+_INNER_CAPITAL_RE = re.compile(r"(?<=[a-zA-Z])[MH](?![aAiIuUReo])|(?<=[kgGcjJTDNtdnpbmyrlvzSsh])[AIU]|^[KCPB][AIU](?=[a-z])")
 # The same for words that begin with a small letter; names such as DevOps or VajraRatna are left alone.
 _LOWER_WORD_CAPITAL_RE = re.compile(
     r"(?<=k)S|(?<=j)[JY]|G(?=[kg])|J(?=[cj])|N(?=[TDkg])|Y(?=[cj])|S(?=[TN])"  # kSa, jJa, maGgala, paJca, kaNTha
@@ -42,6 +42,7 @@ _LOWER_WORD_CAPITAL_RE = re.compile(
     r"|(?<=[aAiIuUeo])S(?=[aAiIuUeo][MHms]?$|ay[aAe])"  # doSa, deSe, praveSayet; not guhyaSamaja
     r"|(?<=[aiuAIU])T(?=$|T|h[aAiIuUey])|D(?=g[aAe])"  # phaT, paThati, khaDga
 )
+_CAMEL_CASE_RE = re.compile(r"(?:[A-Z][a-z]{2,}){2,}")  # DevaDatta, GuhyaSamaja
 # SLP1 spellings without any capital: kfta, dfzwi, rakza
 _SLP1_SMALL_RE = re.compile(r"[kgvmpbtdBDjhs][fF][tdnkgcjpbmvzhRwWqQSTDNGKCJPBHM]|z[wWR]|kz")
 # SLP1 aspirates: suKa, boDi, budDa, arTa, gacCati
@@ -69,11 +70,13 @@ _COMMON_RE = re.compile(
     "^(?:khaṃ$|math[aā]|ath[aāo]|kath[aā]|yath|tathā|eṣ[aāo]|ṣaḍ|ṣaṇ|ṣaṣ|ṣaṭ|śar(?:aṇ|īr)|śat(?:ru|ā|e|aṃ|ena)|śaṅk|śast|śanai|śaṃk|śāṃ|śo[bckṣ]|śīr|śīt|śve|śuc|śur|śuk|dhī|ḍām|ḍom|oḍ[iy]|paṭ|naṭ|ghor|chāy)"
     "|b[ou]dh|dharm|dhar[aāo]|dhār|dhātu|dhyā|dhūp|dhruv|dhvaj|sādh|[sāa]mādh|vidh|adhi|adho|adhv|nidh|madhy|medh|mūrdh|krodh|rudh[iry]|badh|dadh|sudh|sidh|udh[aāv]|yudh|vadh"
     "|bhagav|bhūt|bhūm|bhāv|khād|tathāg|[iy]athā|sarvath|anyath|prath|caturth|arth|mithy|pṛth|nāth|gāth|vīth|rath[aāe]|amogh|megh|ghoṣ|ghaṇṭ|vighn|saṃgh|jaṅgh|ghāt|ghṛt"
+    "|^bhav|bhakt|bhadr|bhairav|bhikṣ|^bhaya|^bhīt|^bhīm|^bhaga[ḥmṃnv]|^bhed[aeio]|^bhind|^bhuvan|^bhasm|^bhoj|^bhr[aā]m|^bhāry|^bhagn|^bhūy|bhrān"
+    "|^khalu|^khinn|^khed[ao]|^khāh|^khyā|^kharv|^khavajr|^khecar|^dhan[auv]|^dhyey|^dhūm|^dhvaṃs|^dhīr|^dhaval|^ched|^ghasmar|^jhag"
     "|chind|chatr|phal|phaṭ|sphar|sphur|vairoc|maitr|[aā]iv|prajñ|jñ|maṇ[iḍ]|guṇ|karuṇ|paṭal|paṭṭ|paṭā|paṭh|pāṭh|pīṭh|nāṭ[aāy]|kūṭ|koṭ|kuṭ|puṭ"
     "|ghaṭ|jaṭ|lāṭ|vikaṭ|kaṭ[āe]|araṭ|karoṭ|sphuṭ|truṭ|vaṣaṭ|[aā]uṣaṭ|ḍāk|cūḍ|krīḍ|pīḍ|nāḍ[iī]|garuḍ|khaḍg|ṣoḍaś|jhaṭ|tāḍ|jaḍ|gūḍh|dṛḍh|mūḍh|rūḍh|līḍh|gāḍh"
     "|śūny|śānt|śārip|śakt|śiv|śaśi|śir[ao]|śīl|śīrṣ|śatr|śabd|śāk|śās|śaraṇ|śuddh|śubh|śodh|śūl|śmaś|śākh|śikh|śaṅkh|śvās|śraddh|śrāv|śrut|śrot|śrī|śre|ślok|śṛṇ|śṛṅ"
     "|kāś|deś|(?:^|[^dr])veś[aāeoy]|dveṣ|śvar|kliś|viṃś|triṃś|diś[aāiyo]|praviś|āviś|āveś|upaviś|viśe|viśv|viśāl|viśār|viśat|aśv|pārśv|darś|sparś|paśy|paśu|pāś[aāeo]|nāś|naś[yt]|vaś[aāīoy]|kuś[aāo]|keś[aāeo]|kośa|kleś"
-    "|īśv|īśa|raśm|yaśa|yaśā|daś[aāy]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś"
+    "|īśv|īśa|raśm|(?:^|[^h])yaś[aā]|daś[aāy]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś"
     "|eṣā[mṃ]|eṣ[uv]$|viṣam|viśeṣ|śeṣ|puruṣ|doṣ|roṣ|toṣ|poṣ|tuṣ|duṣ|puṣ|yoṣ|bhāṣ|bhūṣ|bhīṣ|bhiṣ|abhiṣ|harṣ|varṣ|karṣ|niṣ(?:īd|edh|ev|aṇ|ād|y)|kaṣāy|kāṣāy|pāṣāṇ|īṣat|uṣṇ"
     "|[^v]iṣy|bhaviṣ|^viṣ(?:a[myṃḥk]|āṇ|āp)|nirviṣ|preṣ|pratyūṣ|[kdmghsv]ṛ[ṣśtd]|nṛty|gṛh|kṣ"
 )
@@ -88,7 +91,8 @@ class SchemeConflict:
     tokens: tuple[str, ...]
     selected: str  # scheme the line is read in
     suggested: str  # scheme the line seems to be written in; the likelier one if there are two
-    readings: tuple[tuple[str, str], ...] = ()  # every scheme it may be written in, with that reading in IAST
+    # Every scheme it may be written in, with that reading in IAST. None if the line only has letters that are no Sanskrit
+    readings: tuple[tuple[str, str], ...] = ()
     unread: tuple[tuple[str, str], ...] = ()  # (scheme, letters it does not have), for the readings in which some are left
     # Only if the line mixes HK and SLP1: (scheme, word, reading) of a word that fits HK only and of one that fits SLP1 only
     mixed: tuple[tuple[str, str, str], ...] = ()
@@ -169,18 +173,50 @@ def _familiar(reading: str) -> int:
     return 2 if _COMMON_RE.search(reading) else int(bool(_ASPIRATE_RE.search(reading)))
 
 
+def _meant(word: str, scheme: str) -> str:
+    """``word`` in IAST. A capital that only stands at its head may just start a sentence (Sarva, This), so it is lowered,
+    unless it is an aspirate of SLP1 that makes a frequent word of it: ``Bavati`` is bhavati."""
+    if not word[1:].islower():
+        return _read_word(word, scheme)
+    plain = _read_word(word.lower(), scheme)
+    if scheme == "slp1" and word[0] in "KGCJWQTDPB" and _familiar(plain) < 2:
+        aspirated = _read_word(word, scheme)
+        if _familiar(aspirated) == 2:
+            return aspirated
+    return plain
+
+
 @lru_cache(maxsize=8192)
 def _word_scheme(word: str) -> str:
     """Return "hk" or "slp1" if ``word`` makes sense in that scheme only, or an empty string if it cannot be told."""
     hk, slp1 = _word_flaws(word, "hk"), _word_flaws(word, "slp1")
     if len(word) < 3 or word.isupper() or (hk and slp1):
         return ""
-    plain = word.lower() if word[1:].islower() else word  # Sarva, This: the capital may only start a sentence
-    hk_known, slp1_known = (_familiar(_read_word(plain, scheme)) for scheme in ("hk", "slp1"))
+    hk_known, slp1_known = (_familiar(_meant(word, scheme)) for scheme in ("hk", "slp1"))
     if not hk and not slp1:
         return "hk" if hk_known == 2 > slp1_known else "slp1" if slp1_known == 2 > hk_known else ""
     fits, known = ("hk", hk_known) if slp1 else ("slp1", slp1_known)
     return fits if known or _is_ascii_scheme_word(word) else ""
+
+
+@lru_cache(maxsize=8192)
+def _is_misread_as_iast(word: str) -> bool:
+    """True if ``word`` would come out wrong as IAST. Every check of text read as IAST asks this question, so that no
+    line is reported in one place and passed over in another.
+
+    That is a word that can hardly be IAST, and one that makes sense in Harvard-Kyoto or SLP1 only, if IAST lacks some of
+    its letters (``ziva``, ``Paw``) or if a frequent word appears in that scheme only (``praviSati``, ``BAvayet``). ``bodhi``
+    is the same in all of them, and names such as bodhiSattva and DevaDatta are left alone.
+    """
+    if _is_ascii_scheme_word(word):
+        return True
+    scheme = _word_scheme(word)
+    if not scheme:
+        return False
+    if any(tok.kind == "other" for tok in tokenize(word, "iast")):
+        return True
+    parts = set(_COMMON_RE.findall(_meant(word, scheme))) - set(_COMMON_RE.findall(word.lower()))
+    return bool(parts) and not _CAMEL_CASE_RE.fullmatch(word)
 
 
 def reading_flaws(line: str, scheme: str) -> int:
@@ -201,12 +237,12 @@ def _preview(line: str, scheme: str) -> str:
 def scheme_evidence(line: str) -> dict[str, tuple[str, ...]]:
     """The words of ``line`` that make sense in Harvard-Kyoto only and those that make sense in SLP1 only.
 
-    Beside IAST letters a plain word such as ``bodhi`` is IAST; only words that can hardly be IAST count there.
+    Beside IAST letters a plain word such as ``bodhi`` is IAST; only words that would be misread as IAST count there.
     """
     found: dict[str, list[str]] = {"hk": [], "slp1": []}
     beside_iast = bool(_iast_words(line))
     for word in dict.fromkeys(_ascii_words(line)):
-        if (scheme := _word_scheme(word)) and (not beside_iast or _is_ascii_scheme_word(word)):
+        if (scheme := _word_scheme(word)) and (not beside_iast or _is_misread_as_iast(word)):
             found[scheme].append(word)
     return {scheme: tuple(words) for scheme, words in found.items()}
 
@@ -229,7 +265,7 @@ def check_line(line: str, selected: str) -> tuple[list[str], tuple[tuple[str, st
     """Return the words of ``line`` that do not fit ``selected``, the readings that may be meant, and whether the line
     mixes Harvard-Kyoto and SLP1, so that neither reading fits all of it."""
     if selected == "iast":
-        words = [w for w in _ascii_words(line) if _is_ascii_scheme_word(w)]
+        words = [w for w in _ascii_words(line) if _is_misread_as_iast(w)]
         if not words:
             return [], (), False
         hk, slp1 = scheme_evidence(line).values()
@@ -252,6 +288,22 @@ def _unread(line: str, scheme: str) -> str:
     """The letters of the words without IAST letters that ``scheme`` does not have, such as ``f`` in HK."""
     left = (tok.value for w in _ascii_words(line) for tok in tokenize(w, scheme) if tok.kind == "other")
     return " ".join(dict.fromkeys(left))[:15]
+
+
+def leftover_conflict(number: int, line: str, selected: str) -> SchemeConflict | None:
+    """Report a line of Sanskrit with Latin letters that stay as they are when it is read in ``selected`` (``wax``)."""
+    words = [w for w in _WORD_RE.findall(unicodedata.normalize("NFC", line)) if any(t.kind == "other" for t in tokenize(w, selected))]
+    if not words:
+        return None
+    left = dict.fromkeys(t.value for w in words for t in tokenize(w, selected) if t.kind == "other")
+    return SchemeConflict(
+        number,
+        _cut(line.strip(), _MAX_LINE, line.strip().find(words[0])),
+        tuple(_cut(w, _MAX_WORD) for w in dict.fromkeys(words))[:_MAX_TOKENS],
+        selected,
+        selected,
+        unread=((selected, " ".join(left)[:15]),),
+    )
 
 
 def _cut(text: str, size: int, at: int = 0) -> str:
@@ -337,6 +389,11 @@ def describe_conflicts(conflicts: list[SchemeConflict], *, shown: int = 3) -> st
             if lang == "zh":
                 return f"{head}混有两种写法，{a[0]} 像 {a[1]}，{b[0]} 像 {b[1]}，请分成两行"
             return f"{head} mixes two schemes, {a[0]} looks like {a[1]} and {b[0]} like {b[1]}, please separate them"
+        if not c.readings:
+            scheme, left = c.unread[0]
+            if lang == "zh":
+                return f"{head} {' '.join(c.tokens)}，{_NAMES[scheme]} 没有字母 {left}，会原样留下"
+            return f"{head} {' '.join(c.tokens)}, {_NAMES[scheme]} has no {left}, which will be left as it is"
         if len(c.readings) < 2:
             return f"{head} {' '.join(c.tokens)}"
         unread = dict(c.unread)
@@ -361,7 +418,9 @@ def describe_conflicts(conflicts: list[SchemeConflict], *, shown: int = 3) -> st
     if conflicts[0].mixed:
         reading_zh.append("同一行里混有 Harvard-Kyoto (HK) 与 SLP1 两种写法")
         reading_en.append("Harvard-Kyoto (HK) and SLP1 are mixed in one line")
-    for a, b in dict.fromkeys((c.selected, tuple(sorted(s for s, _ in c.readings))) for c in conflicts if not c.mixed):
+    for a, b in dict.fromkeys((c.selected, tuple(sorted(s for s, _ in c.readings))) for c in conflicts if c.readings and not c.mixed):
         reading_zh.append(f"按 {_NAMES[a]} 读，而写法像 {' 或 '.join(_NAMES[s] for s in b)}")
         reading_en.append(f"read as {_NAMES[a]} but looks like {' or '.join(_NAMES[s] for s in b)}")
+    if not reading_zh:
+        return f"提醒：有的字母不是梵文转写用的（{where_zh}）。\nWarning: some letters are not used for Sanskrit ({where_en})."
     return f"提醒：输入方案可能选错，{'，'.join(reading_zh)}（{where_zh}）。\nWarning: {', '.join(reading_en)} ({where_en})."

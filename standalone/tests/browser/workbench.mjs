@@ -14,16 +14,32 @@ const ok = (name, cond, detail = "") => {
 
 const b = await launch({
   browser: process.argv[3] || "chrome",
-  // window.__slow: how long the next answers of the server are held back, in milliseconds, one entry per request
-  preload: `window.__slow = []; window.__asked = []; const f = window.fetch;
-    window.fetch = async (...a) => { window.__asked.push(a[0]); const ms = window.__slow.shift() || 0; const r = await f(...a);
-      if (ms) await new Promise((go) => setTimeout(go, ms)); return r; };`,
+  // window.__hold: which of the next requests get their answer only when the test lets it go, one entry per request.
+  // window.__gates: the answers held back now. window.__open: requests not answered yet.
+  preload: `window.__hold = []; window.__gates = []; window.__open = 0; const f = window.fetch;
+    window.fetch = async (...a) => { const hold = window.__hold.shift(); window.__open++;
+      try { const r = await f(...a); await r.clone().arrayBuffer(); if (hold) await new Promise((go) => window.__gates.push(go)); return r; }
+      finally { window.__open--; } };`,
 });
 const guard = async (name, fn) => {
   try { await b.open(url); await fn(); } catch (e) { ok(name, false, e.stack); }
 };
 const CONVERT = '[onclick="runTranslit()"]';
 const WORD = '[onclick*="downloadExport(\'docx\')"]';
+const HTML = '[onclick*="downloadExport(\'html\')"]';
+/** All answers of the server are in and shown, except those held back. No fixed waiting: the computer may be slow. */
+const settled = async () => {
+  const all = "window.__open === window.__gates.length";
+  do { await b.until(all, 30000); await sleep(150); } while (!(await b.ev(all)));
+};
+const rawClick = b.click;
+b.click = async (sel) => { const hit = await rawClick(sel, 50); await settled(); return hit; };
+const hold = (...which) => b.ev(`void (window.__hold = ${JSON.stringify(which)})`);
+const release = async () => {
+  if (!(await b.ev("window.__gates.length"))) throw new Error("no answer was held back, so this would prove nothing");
+  await b.ev("window.__gates.splice(0).forEach((go) => go())");
+  await settled();
+};
 const has = (sel) => b.ev(`!!document.querySelector(${JSON.stringify(sel)})`);
 const iast = async () => ((await has("#out-iast")) ? b.txt("#out-iast") : "");
 const offered = () => b.ev(`[...document.querySelectorAll("#tr-ask [data-use]")].map((x) => x.dataset.use).join()`);
@@ -33,8 +49,8 @@ const ask = async (source, text) => {
   await b.click(CONVERT);
 };
 // A stale button is pressed by script: on the screen it is gone as soon as the text changes.
-const hold = (sel) => b.ev(`void (window.__old = document.querySelector(${JSON.stringify(sel)}))`);
-const pressHeld = async () => { await b.ev(`window.__old.click()`); await sleep(400); };
+const keepButton = (sel) => b.ev(`void (window.__old = document.querySelector(${JSON.stringify(sel)}))`);
+const pressHeld = async () => { await b.ev(`window.__old.click()`); await settled(); };
 
 await guard("start", async () => {
   ok("打开即有转写结果", (await iast()) !== "" && b.exceptions.length === 0, b.exceptions.join());
@@ -56,7 +72,7 @@ await guard("both readings", async () => {
 
 await guard("changed text", async () => {
   await ask("iast", "oM maNipadme hUM");
-  await hold('#tr-ask [data-use="hk"]');
+  await keepButton('#tr-ask [data-use="hk"]');
   await b.retype("#tr-input", "oṃ maṇipadme hūṃ");
   ok("改动原文即撤下旧提示", !(await has("#tr-ask")) && (await b.txt("#tr-results")).includes("请再点"), await b.txt("#tr-results"));
   await pressHeld();
@@ -65,7 +81,7 @@ await guard("changed text", async () => {
   ok("重新转换得到新文字的正确结果", (await iast()) === "oṃ maṇipadme hūṃ", await iast());
 
   await ask("iast", "hUM");
-  await hold("#tr-keep");
+  await keepButton("#tr-keep");
   // A preset writes into the box without any input event.
   await b.ev(`document.getElementById("tr-input").value = "kSa hUM"`);
   await pressHeld();
@@ -97,6 +113,22 @@ await guard("mixed text", async () => {
       ok(`同一行混写，${scheme} 档：指出两个词，不给切换按钮`, (await offered()) === "" && (await has("#tr-keep"))
         && said.includes(`${hk} 像 Harvard-Kyoto`) && said.includes(`${slp1} 像 SLP1`) && said.includes("请分成两行"), said);
     }
+  // HK and SLP1 in the text: no scheme fits all of it, and IAST least of all, whichever scheme was selected at first
+  for (const t of ["oṃ\nziva Paw ||", "oṃ\nziva ||\nPaw ||", "oṃ ziva Paw ||", "ziva maRi", "phaT ||\nPaw ||"])
+    for (const scheme of ["iast", "hk", "slp1"]) {
+      await ask(scheme, t);
+      const said = await b.txt("#tr-ask");
+      ok(`混有 HK 与 SLP1（${JSON.stringify(t)}），${scheme} 档：没有任何整篇按钮，只可「维持」`, (await offered()) === "" && (await has("#tr-keep"))
+        && said.includes("像 Harvard-Kyoto") && said.includes("像 SLP1"), (await offered()) + said);
+    }
+  await b.click("#tr-keep");
+  ok("混写时「维持」仍照所选方式转写", (await has("#out-iast")) && (await b.val("#tr-source")) === "slp1", await b.txt("#tr-results"));
+  for (const scheme of ["hk", "slp1"]) {
+    await ask(scheme, "oṃ maṇipadme hūṃ\nbodhisattva ||");
+    ok(`纯 IAST 文字误选 ${scheme}，仍可一键改回 IAST`, (await offered()) === "iast", await offered());
+    await b.click('#tr-ask [data-use="iast"]');
+    ok(`从 ${scheme} 改回 IAST 后读对`, (await iast()) === "oṃ maṇipadme hūṃ\nbodhisattva ||" && (await b.val("#tr-source")) === "iast", await iast());
+  }
   await ask("iast", "oM maRipadme hUM\n".repeat(30) + "phaT");
   ok("长文混写，说明在哪两行", (await offered()) === "" && /第 1 行的 maRipadme 像 SLP1.*第 31 行的 phaT 像 Harvard-Kyoto/.test(await b.txt("#tr-ask")), await b.txt("#tr-ask"));
   // A rare word may be misjudged: guDa is guḍa, not gudha. Choosing the scheme by hand and keeping it still works.
@@ -116,26 +148,26 @@ await guard("mixed text", async () => {
 await guard("late answer", async () => {
   await b.choose("#tr-source", "iast");
   await b.retype("#tr-input", "oM maNipadme hUM");
-  await b.ev(`void (window.__slow = [1200, 0])`);
-  await b.click(CONVERT, 50);
+  await hold(true, false);
+  await b.click(CONVERT);
   await b.retype("#tr-input", "gate gate");
   await b.click(CONVERT);
   ok("新请求先得到结果", (await iast()) === "gate gate", await iast());
-  await sleep(1300);
+  await release();
   ok("晚到的旧回应不盖掉新结果", (await iast()) === "gate gate" && !(await has("#tr-ask")), await b.txt("#tr-results"));
   await b.retype("#tr-input", "oM maNipadme hUM");
-  await b.ev(`void (window.__slow = [2000])`);
-  await b.click(CONVERT, 50);
+  await hold(true);
+  await b.click(CONVERT);
   await b.retype("#tr-input", "oṃ maṇipadme hūṃ");
-  await sleep(2300);
+  await release();
   ok("等待期间改过原文，不再就旧原文发问", !(await has("#tr-ask")), await b.txt("#tr-results"));
 
   // An answer without any question is checked in the same way
   await b.retype("#tr-input", "hrīḥ");
-  await b.ev(`void (window.__slow = [2000])`);
-  await b.click(CONVERT, 50);
+  await hold(true);
+  await b.click(CONVERT);
   await b.retype("#tr-input", "prajñā");
-  await sleep(2300);
+  await release();
   ok("等待期间改过原文，旧的转写结果不显示", !(await has("#out-iast")) && (await b.txt("#tr-results")).includes("请再点"), await b.txt("#tr-results"));
   await b.click(CONVERT);
   ok("再点一次得到新文字的结果", (await iast()) === "prajñā", await iast());
@@ -162,10 +194,10 @@ await guard("late answers on the other pages", async () => {
     ["term", "#tm-input", "runTermAudit()", "#tm-results", "曼荼罗"],
   ]) {
     await b.click(`[onclick*="switchTab('${tab}'"]`);
-    await b.ev(`void (window.__slow = [2000])`);
-    await b.click(`[onclick="${button}"]`, 50);
+    await hold(true);
+    await b.click(`[onclick="${button}"]`);
     await b.retype(input, now);
-    await sleep(2300);
+    await release();
     ok(`${tab} 页：等待期间改过文字，旧结果不显示`, (await b.txt(out)).startsWith("文字或设置已改动"), await b.txt(out));
     await b.click(`[onclick="${button}"]`);
     const grey = () => b.ev(`document.querySelector("${out}").classList.contains("stale") && document.querySelector("${out} .stale-note").getClientRects().length > 0`);
@@ -176,11 +208,12 @@ await guard("late answers on the other pages", async () => {
     ok(`${tab} 页：改回原样即恢复`, !(await grey()));
   }
   // The table of rules and the audit share one place: the one asked for last stays.
-  await b.ev(`void (window.__slow = [900, 0])`);
-  await b.click('[onclick="loadRuleTable()"]', 50);
+  await hold(true, false);
+  await b.click('[onclick="loadRuleTable()"]');
   await b.click('[onclick="runTermAudit()"]');
+  await b.until(`document.querySelector("#tm-results").textContent.includes("曼荼罗")`);
   const audit = await b.txt("#tm-results");
-  await sleep(1000);
+  await release();
   ok("晚到的规约总表不盖掉后来的审校结果", (await b.txt("#tm-results")) === audit, await b.txt("#tm-results"));
 });
 
@@ -189,18 +222,18 @@ await guard("export", async () => {
   const save = async (sel) => {
     const before = b.files();
     await b.click(sel);
-    const f = await b.newFile(before, 5000);
+    const f = await b.newFile(before, 20000);
     await sleep(300);
     return f ? docxText(fs.readFileSync(f)) : "";
   };
   await b.retype("#tm-title", "甲");
   await b.retype("#tm-input", "oM maRipadme hUM");
   await b.click(WORD);
-  const box = await b.txt("#tm-ask");
+  const box = await b.txt("#tm-ask-docx");
   ok("导出前并列两读", box.includes("maṇipadme") && box.includes("maṛipadme") && box.includes("SLP1"), box);
-  await hold("#tm-anyway");
+  await keepButton("#tm-anyway-docx");
   await b.retype("#tm-input", "[HK] oM maNipadme hUM");
-  ok("改动文稿即撤下旧提示", !(await has("#tm-ask")));
+  ok("改动文稿即撤下旧提示", !(await has("#tm-ask-docx")));
   let before = b.files();
   await pressHeld();
   ok("旧的「照现在的文稿导出」不再起作用", (await b.newFile(before, 1200)) === null);
@@ -210,64 +243,116 @@ await guard("export", async () => {
   await b.retype("#tm-input", "kSa hUM");
   before = b.files();
   await b.click(WORD);
-  ok("未答复之前不导出", (await has("#tm-anyway")) && (await b.newFile(before, 800)) === null);
-  const kept = await save("#tm-anyway");
+  ok("未答复之前不导出", (await has("#tm-anyway-docx")) && (await b.newFile(before, 800)) === null);
+  const kept = await save("#tm-anyway-docx");
   ok("文稿未动时「不改」照样导出", kept.includes("kSa hUM"), kept);
   await b.retype("#tm-title", "丙"); // a file of the same name would be replaced and not be seen as new
   await b.retype("#tm-input", "[HK] oM maRipadme hUM phaT");
   before = b.files();
   await b.click(WORD);
-  ok("[HK] 行里混有 SLP1，导出前指出两个词", /phaT 像 Harvard-Kyoto.*maRipadme 像 SLP1/.test(await b.txt("#tm-ask")) && (await b.newFile(before, 800)) === null, await b.txt("#tm-export"));
+  ok("[HK] 行里混有 SLP1，导出前指出两个词", /phaT 像 Harvard-Kyoto.*maRipadme 像 SLP1/.test(await b.txt("#tm-ask-docx")) && (await b.newFile(before, 800)) === null, await b.txt("#tm-export-docx"));
   // "As it is" means as it is: the tag decides how a line is read, and an untagged line stays plain text
-  const asTagged = await save("#tm-anyway");
+  const asTagged = await save("#tm-anyway-docx");
   ok("[HK] 行不改照样导出，全行照标签按 HK 读", asTagged.includes("oṃ maṛipadme hūṃ phaṭ"), asTagged);
   for (const t of ["kSa suKa", "oM maNipadme hUM oM maRipadme hUM"]) {
     await b.retype("#tm-title", "混写" + t.length);
     await b.retype("#tm-input", t);
     await b.click(WORD);
-    const plain = await save("#tm-anyway");
+    const plain = await save("#tm-anyway-docx");
     ok(`未标记的混写行（${t}）照样导出，仍是原来的文字`, plain.includes(t) && !/[āūṃṇṛṅḥ\u0900-\u097F\u{11580}-\u{115FF}]/u.test(plain.replace(/^.*生成.*$/gm, "")), plain);
   }
 
+  // A line that would come out with Latin letters between the aksharas is never exported without a question
+  const foreign = (body) => body.split("\n").filter((x) => /[\u0900-\u097F\u{11580}-\u{115FF}]/u.test(x) && /[A-Za-z]/.test(x));
+  for (const [t, word] of [["[HK] phaT ||\n\nPaw ||", "phaṭ"], ["[HK] phaT ||\n\n[HK] Paw ||", "phaṭ"], ["oṃ ziva ||", "śiva"], ["[IAST] gaxa ||", "x"]]) {
+    await b.retype("#tm-title", "残留" + word);
+    await b.retype("#tm-input", t);
+    before = b.files();
+    await b.click(WORD);
+    ok(`导出前必先发问（${JSON.stringify(t)}）`, (await b.txt("#tm-ask-docx")).includes(word) && (await b.newFile(before, 600)) === null, await b.txt("#tm-export-docx"));
+  }
+  await b.retype("#tm-title", "分行改正");
+  await b.retype("#tm-input", "[HK] phaT ||\n\n[IAST] phaṭ ||");
+  const clean = await save(WORD);
+  ok("两行都改正后不再发问，天城体、悉昙各行不夹拉丁字母", clean.split("फट्").length === 3 && clean.split("\u{115A3}\u{11598}\u{115BF}").length === 3 && foreign(clean).length === 0, clean);
+
   // The draft is changed while the check, or the file itself, is under way
-  for (const [name, slow, wait] of [["预检", [2500], 50], ["生成文件", [0, 2500], 400]]) {
+  for (const [name, held] of [["预检", [true]], ["生成文件", [false, true]]]) {
     await b.retype("#tm-title", "旧稿" + name);
     await b.retype("#tm-input", "oṃ hrīḥ ||");
     before = b.files();
-    await b.ev(`void (window.__slow = ${JSON.stringify(slow)})`);
-    await b.click(WORD, wait);
+    await hold(...held);
+    await b.click(WORD);
     await b.retype("#tm-input", "oṃ prajñā ||");
-    ok(`${name}期间改稿，旧稿不下载`, (await b.newFile(before, 3600)) === null && (await b.txt("#tm-export")).includes("没有导出"), await b.txt("#tm-export"));
+    await release();
+    ok(`${name}期间改稿，旧稿不下载`, (await b.newFile(before, 1200)) === null && (await b.txt("#tm-export-docx")).includes("没有导出"), await b.txt("#tm-export-docx"));
     await b.retype("#tm-title", "新稿" + name);
     const fresh = await save(WORD);
-    ok(`${name}期间改稿后再点，导出的是新稿`, fresh.includes("prajñā") && !fresh.includes("hrīḥ") && (await b.txt("#tm-export")) === "", fresh);
+    ok(`${name}期间改稿后再点，导出的是新稿`, fresh.includes("prajñā") && !fresh.includes("hrīḥ") && (await b.txt("#tm-export-docx")) === "", fresh);
   }
   // Two exports on their way, the old draft arriving last
   await b.retype("#tm-title", "先点");
   await b.retype("#tm-input", "oṃ hrīḥ ||");
   before = b.files();
-  await b.ev(`void (window.__slow = [0, 4000])`);
-  await b.click(WORD, 400);
+  await hold(false, true);
+  await b.click(WORD);
   await b.retype("#tm-title", "后点");
   await b.retype("#tm-input", "oṃ prajñā ||");
   await b.click(WORD);
-  await sleep(5000);
+  await b.newFile(before, 20000);
+  await release();
+  await sleep(1000);
   const names = b.files().filter((f) => !before.includes(f));
   ok("连点两次，只下载后一次的新稿", names.join() === "后点.docx" && docxText(fs.readFileSync(path.join(b.downloads, names[0]))).includes("prajñā"), names.join());
   // Word and HTML of the same draft are both wanted
   await b.retype("#tm-title", "两种格式");
   await b.ev(`window.__saved = []; const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); return c.call(this); }`);
-  await b.ev(`void (window.__slow = [0, 2000])`);
-  await b.click(WORD, 400);
-  await b.click('[onclick*="downloadExport(\'html\')"]');
-  await sleep(2500);
+  await hold(false, true);
+  await b.click(WORD);
+  await b.click(HTML);
+  await release();
   ok("同一文稿先后点两种格式，两个文件都下载", (await b.ev(`window.__saved.sort().join()`)) === "两种格式.docx,两种格式.html", await b.ev(`window.__saved.join()`));
+  // Both formats with a question each, the check of the one clicked first answered last: each question keeps its own place,
+  // its button gives the format named on it, and a draft changed meanwhile drops both
+  const asked = async () => [await has("#tm-anyway-docx"), await has("#tm-anyway-html")].join();
+  for (const [one, two, first, second] of [["docx", "html", WORD, HTML], ["html", "docx", HTML, WORD]]) {
+    for (const edited of [false, true]) {
+      const tag = `${one} 先点、${two} 后点${edited ? "，其间改稿" : "，同一文稿"}`;
+      await b.retype("#tm-title", `${one}先${edited ? "改" : "同"}`);
+      await b.retype("#tm-input", "kSa hUM");
+      await b.ev(`window.__saved = []`);
+      await hold(true, false);
+      await b.click(first);
+      if (edited) await b.retype("#tm-input", "jJa hUM");
+      await b.click(second);
+      ok(`${tag}：后点的先发问`, await has(`#tm-anyway-${two}`), await asked());
+      await keepButton(`#tm-anyway-${two}`);
+      await release();
+      ok(`${tag}：先点的晚到，不动后点的按钮`, (await b.ev(`document.getElementById("tm-anyway-${two}") === window.__old`)) && (await has(`#tm-anyway-${one}`)) === !edited, await asked());
+      ok(`${tag}：改过稿的那一件写明没有导出`, (await b.txt(`#tm-export-${one}`)).includes("没有导出") === edited, await b.txt(`#tm-export-${one}`));
+      await b.click(`#tm-anyway-${two}`);
+      ok(`${tag}：点哪一种就得哪一种`, (await b.ev(`window.__saved.join()`)) === `${one}先${edited ? "改" : "同"}.${two}`, await b.ev(`window.__saved.join()`));
+      if (edited) continue;
+      await b.click(`#tm-anyway-${one}`);
+      ok(`${tag}：另一种的按钮仍在，照样可得`, (await b.ev(`window.__saved.join()`)).endsWith(`.${one}`), await b.ev(`window.__saved.join()`));
+    }
+  }
+  await b.retype("#tm-input", "kSa hUM");
+  await b.click(WORD);
+  await b.click(HTML);
+  ok("两种格式的提问并列", (await asked()) === "true,true" && (await b.txt("#tm-ask-docx")).includes("Word 文档") && (await b.txt("#tm-ask-html")).includes("离线讲义"), await asked());
+  await b.retype("#tm-input", "kSa hUM ||");
+  ok("改动文稿，两处提问都撤下", (await asked()) === "false,false", await asked());
+
   // A question or a failure of the export leaves the audit table alone
+  await b.retype("#tm-input", "坛城");
   await b.click('[onclick="runTermAudit()"]');
+  // The result has to be there before the text is changed, otherwise it is rightly not shown at all
+  ok("审校结果已出", await b.until(`document.querySelector("#tm-results").textContent.includes("曼荼罗")`), await b.txt("#tm-results"));
   const audit = await b.txt("#tm-results");
   await b.retype("#tm-input", "oM maRipadme hUM");
   await b.click(WORD);
-  ok("导出的提问不盖掉审校结果", (await has("#tm-ask")) && audit !== "" && (await b.txt("#tm-results")) === audit, await b.txt("#tm-results"));
+  ok("导出的提问不盖掉审校结果", (await has("#tm-ask-docx")) && audit !== "" && (await b.txt("#tm-results")) === audit, await b.txt("#tm-results"));
   await b.choose("#tm-font", "Noto Serif Devanagari");
   ok("网页全程无报错", b.exceptions.length === 0, b.exceptions.join());
 });

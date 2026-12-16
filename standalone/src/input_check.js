@@ -151,11 +151,13 @@
       "^(?:khaṃ$|math[aā]|ath[aāo]|kath[aā]|yath|tathā|eṣ[aāo]|ṣaḍ|ṣaṇ|ṣaṣ|ṣaṭ|śar(?:aṇ|īr)|śat(?:ru|ā|e|aṃ|ena)|śaṅk|śast|śanai|śaṃk|śāṃ|śo[bckṣ]|śīr|śīt|śve|śuc|śur|śuk|dhī|ḍām|ḍom|oḍ[iy]|paṭ|naṭ|ghor|chāy)" +
       "|b[ou]dh|dharm|dhar[aāo]|dhār|dhātu|dhyā|dhūp|dhruv|dhvaj|sādh|[sāa]mādh|vidh|adhi|adho|adhv|nidh|madhy|medh|mūrdh|krodh|rudh[iry]|badh|dadh|sudh|sidh|udh[aāv]|yudh|vadh" +
       "|bhagav|bhūt|bhūm|bhāv|khād|tathāg|[iy]athā|sarvath|anyath|prath|caturth|arth|mithy|pṛth|nāth|gāth|vīth|rath[aāe]|amogh|megh|ghoṣ|ghaṇṭ|vighn|saṃgh|jaṅgh|ghāt|ghṛt" +
+      "|^bhav|bhakt|bhadr|bhairav|bhikṣ|^bhaya|^bhīt|^bhīm|^bhaga[ḥmṃnv]|^bhed[aeio]|^bhind|^bhuvan|^bhasm|^bhoj|^bhr[aā]m|^bhāry|^bhagn|^bhūy|bhrān" +
+      "|^khalu|^khinn|^khed[ao]|^khāh|^khyā|^kharv|^khavajr|^khecar|^dhan[auv]|^dhyey|^dhūm|^dhvaṃs|^dhīr|^dhaval|^ched|^ghasmar|^jhag" +
       "|chind|chatr|phal|phaṭ|sphar|sphur|vairoc|maitr|[aā]iv|prajñ|jñ|maṇ[iḍ]|guṇ|karuṇ|paṭal|paṭṭ|paṭā|paṭh|pāṭh|pīṭh|nāṭ[aāy]|kūṭ|koṭ|kuṭ|puṭ" +
       "|ghaṭ|jaṭ|lāṭ|vikaṭ|kaṭ[āe]|araṭ|karoṭ|sphuṭ|truṭ|vaṣaṭ|[aā]uṣaṭ|ḍāk|cūḍ|krīḍ|pīḍ|nāḍ[iī]|garuḍ|khaḍg|ṣoḍaś|jhaṭ|tāḍ|jaḍ|gūḍh|dṛḍh|mūḍh|rūḍh|līḍh|gāḍh" +
       "|śūny|śānt|śārip|śakt|śiv|śaśi|śir[ao]|śīl|śīrṣ|śatr|śabd|śāk|śās|śaraṇ|śuddh|śubh|śodh|śūl|śmaś|śākh|śikh|śaṅkh|śvās|śraddh|śrāv|śrut|śrot|śrī|śre|ślok|śṛṇ|śṛṅ" +
       "|kāś|deś|(?:^|[^dr])veś[aāeoy]|dveṣ|śvar|kliś|viṃś|triṃś|diś[aāiyo]|praviś|āviś|āveś|upaviś|viśe|viśv|viśāl|viśār|viśat|aśv|pārśv|darś|sparś|paśy|paśu|pāś[aāeo]|nāś|naś[yt]|vaś[aāīoy]|kuś[aāo]|keś[aāeo]|kośa|kleś" +
-      "|īśv|īśa|raśm|yaśa|yaśā|daś[aāy]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś" +
+      "|īśv|īśa|raśm|(?:^|[^h])yaś[aā]|daś[aāy]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś" +
       "|eṣā[mṃ]|eṣ[uv]$|viṣam|viśeṣ|śeṣ|puruṣ|doṣ|roṣ|toṣ|poṣ|tuṣ|duṣ|puṣ|yoṣ|bhāṣ|bhūṣ|bhīṣ|bhiṣ|abhiṣ|harṣ|varṣ|karṣ|niṣ(?:īd|edh|ev|aṇ|ād|y)|kaṣāy|kāṣāy|pāṣāṇ|īṣat|uṣṇ" +
       "|[^v]iṣy|bhaviṣ|^viṣ(?:a[myṃḥk]|āṇ|āp)|nirviṣ|preṣ|pratyūṣ|[kdmghsv]ṛ[ṣśtd]|nṛty|gṛh|kṣ"
   );
@@ -180,7 +182,7 @@
   );
 
   // oM, saMgha, hUM, also after a capital: devEH
-  const RE_INNER_CAPITAL = /[A-Za-z][MH](?![aAiIuUReo])|[kgGcjJTDNtdnpbmyrlvzSsh][AIU]/;
+  const RE_INNER_CAPITAL = /[A-Za-z][MH](?![aAiIuUReo])|[kgGcjJTDNtdnpbmyrlvzSsh][AIU]|^[KCPB][AIU](?=[a-z])/;
 
   const hasInnerCapital = (w) => /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1));
   const asciiWords = (plain) => (plain.match(RE_READ_WORD) || []).filter((w) => RE_ASCII_WORD.test(w));
@@ -231,35 +233,71 @@
 
   const familiar = (iast) => (RE_COMMON.test(iast) ? 2 : RE_ASPIRATE.test(iast) ? 1 : 0);
 
+  /**
+   * A word in IAST. A capital that only stands at its head may just start a sentence (Sarva, This), so it is lowered,
+   * unless it is an aspirate of SLP1 that makes a frequent word of it: "Bavati" is bhavati. As `_meant` in scheme_check.py
+   */
+  function meant(word, scheme) {
+    const read = (w) => T.convertScript(w, scheme, "iast");
+    if (!/^[^A-Z]+$/.test(word.slice(1))) return read(word);
+    const plain = read(word.toLowerCase());
+    if (scheme === "slp1" && /^[KGCJWQTDPB]/.test(word) && familiar(plain) < 2 && familiar(read(word)) === 2) return read(word);
+    return plain;
+  }
+
   function judgeSchemeWord(word) {
     const [hk, slp1] = ["hk", "slp1"].map((s) => wordFlaws(word, s));
     const none = { hk, slp1, only: "" };
     if (word.length < 3 || word === word.toUpperCase() || (hk && slp1)) return none;
-    const plain = /^[^A-Z]+$/.test(word.slice(1)) ? word.toLowerCase() : word; // Sarva, This: the capital may only start a sentence
-    const [hkKnown, slp1Known] = ["hk", "slp1"].map((s) => familiar(T.convertScript(plain, s, "iast")));
+    const [hkKnown, slp1Known] = ["hk", "slp1"].map((s) => familiar(meant(word, s)));
     if (!hk && !slp1) return (hkKnown === 2) === (slp1Known === 2) ? none : { hk, slp1, only: hkKnown === 2 ? "hk" : "slp1" };
     const [fits, known] = slp1 ? ["hk", hkKnown] : ["slp1", slp1Known];
     return known || isAsciiSchemeWord(word) ? { hk, slp1, only: fits } : none;
   }
 
+  const RE_COMMON_ALL = new RegExp(RE_COMMON.source, "g");
+  const RE_CAMEL_CASE = /^(?:[A-Z][a-z]{2,}){2,}$/; // DevaDatta, GuhyaSamaja
+  /**
+   * True if a word would come out wrong as IAST. Every check of text read as IAST asks this question, so that no line is
+   * reported in one place and passed over in another. Keep in step with `_is_misread_as_iast` in scheme_check.py.
+   *
+   * That is a word that can hardly be IAST, and one that makes sense in HK or SLP1 only, if IAST lacks some of its letters
+   * (ziva, Paw) or if a frequent word appears in that scheme only (praviSati, BAvayet). "bodhi" is the same in all of
+   * them, and names such as bodhiSattva and DevaDatta are left alone.
+   */
+  function judgeAsIast(w, only) {
+    if (isAsciiSchemeWord(w)) return true;
+    if (!only) return false;
+    if (T.tokenize(w, "iast", { preserveProtected: false }).some((t) => t.kind === "other")) return true;
+    const known = w.toLowerCase().match(RE_COMMON_ALL) || [];
+    return !RE_CAMEL_CASE.test(w) && (meant(w, only).match(RE_COMMON_ALL) || []).some((p) => !known.includes(p));
+  }
+
   const judged = new Map(); // the same words come back with every key typed
-  /** Flaws of the word in either scheme; `only` is the scheme it makes sense in if it does so in one only. */
+  /**
+   * Flaws of the word in either scheme; `only` is the scheme it makes sense in if it does so in one only; `misread` is
+   * set if it would come out wrong as IAST.
+   */
   function wordJudgement(word) {
     let j = judged.get(word);
     if (!j) {
       if (judged.size > 20000) judged.clear();
-      judged.set(word, (j = judgeSchemeWord(word)));
+      j = judgeSchemeWord(word);
+      j.misread = judgeAsIast(word, j.only);
+      judged.set(word, j);
     }
     return j;
   }
 
+  const isMisreadAsIast = (w) => wordJudgement(w).misread;
+
   /**
    * Words of a line that make sense in HK only and those that do in SLP1 only, as `scheme_evidence` in scheme_check.py.
-   * Beside IAST letters a plain word such as "bodhi" is IAST; only words that can hardly be IAST count there.
+   * Beside IAST letters a plain word such as "bodhi" is IAST; only words that would be misread as IAST count there.
    */
   function schemeEvidence(text) {
     const plain = plainText(text);
-    const words = uniq(asciiWords(plain)).filter((w) => !RE_IAST_ONLY.test(plain) || isAsciiSchemeWord(w));
+    const words = uniq(asciiWords(plain)).filter((w) => !RE_IAST_ONLY.test(plain) || isMisreadAsIast(w));
     return { hk: words.filter((w) => wordJudgement(w).only === "hk"), slp1: words.filter((w) => wordJudgement(w).only === "slp1") };
   }
 
@@ -267,10 +305,15 @@
     return asciiWords(plain).reduce((n, w) => n + wordJudgement(w)[scheme], 0);
   }
 
-  /** The text in IAST, words without IAST letters read in `scheme`. Capitals that only start a sentence are lowered. */
+  /**
+   * A line in IAST, words without IAST letters read in `scheme`. Capitals that only start a sentence are lowered. Beside
+   * IAST letters "vai" and "buddha" are IAST already; read as SLP1 they would become "vaï" and "budd-ha".
+   */
   function rewriteInIast(text, scheme) {
+    const besideIast = RE_IAST_ONLY.test(plainText(text));
+    const isIast = (w) => besideIast && scheme === "slp1" && w.search(RE_SLP1_DIGRAPH) >= 0 && !isMisreadAsIast(w);
     return mapPlain(lowerCapitals(text, scheme), (t) =>
-      t.normalize("NFC").replace(RE_READ_WORD, (w) => (RE_ASCII_WORD.test(w) ? T.convertScript(w, scheme, "iast") : w))
+      t.normalize("NFC").replace(RE_READ_WORD, (w) => (RE_ASCII_WORD.test(w) && !isIast(w) ? T.convertScript(w, scheme, "iast") : w))
     );
   }
 
@@ -310,15 +353,16 @@
     return null;
   }
 
-  /** True if some word can hardly be IAST: its capitals (or kf, zw ...) stand where only HK or SLP1 puts them. */
+  /** True if some word would come out wrong as IAST: its letters stand where only HK or SLP1 puts them. */
   function looksAscii(text) {
     const plain = plainText(text);
     if (RE_HK_INNER_CAP.test(plain)) return true;
     return asciiWords(plain).some(
       (w) =>
-        RE_SLP1_WORD.test(w) &&
-        ((hasInnerCapital(w) && RE_INNER_CAPITAL.test(w)) ||
-          (/^[a-z]/.test(w) && (RE_SLP1_CAP.test(w) || RE_SLP1_SMALL.test(w) || (RE_SLP1_ASPIRATE.test(w) && !/^[ie][A-Z]/.test(w)))))
+        isMisreadAsIast(w) ||
+        (RE_SLP1_WORD.test(w) &&
+          ((hasInnerCapital(w) && RE_INNER_CAPITAL.test(w)) ||
+            (/^[a-z]/.test(w) && (RE_SLP1_CAP.test(w) || RE_SLP1_SMALL.test(w) || (RE_SLP1_ASPIRATE.test(w) && !/^[ie][A-Z]/.test(w))))))
     );
   }
 
@@ -327,6 +371,24 @@
     const r = asciiReadings(text);
     if (!r) return [{ label: "改按 HK 转写", source: "hk" }];
     return r.order.map((s) => ({ label: `改按 ${s.toUpperCase()} 转写：${r[s]}`, source: s }));
+  }
+
+  /**
+   * The same for a text that has IAST as well, so that no one scheme fits all of it: the buttons write out the lines that
+   * are not IAST. Lines whose words speak for the same scheme as the first one, or that read alike in both, go together.
+   */
+  function lineActions(text) {
+    const lines = cutLines(text);
+    const ascii = lines.map((l) => looksAscii(l.raw));
+    const leans = lines.map((l) => lineLean(l.raw));
+    const at = lines.findIndex((l, i) => ascii[i] && leans[i] !== "any");
+    const first = at < 0 ? ascii.indexOf(true) : at;
+    const r = asciiReadings(lines[first].raw);
+    const own = (i) => i === first || (ascii[i] && (leans[i] === "any" || (leans[i] && leans[i] === leans[first])));
+    return (r ? r.order : ["hk"]).map((s) => ({
+      label: `把这样的行按 ${s.toUpperCase()} 改写成 IAST` + (r ? `：${r[s]}` : ""),
+      text: lines.map((l, i) => (own(i) ? rewriteInIast(l.raw, s) : l.raw) + l.sep).join(""),
+    }));
   }
 
   const CHOOSE_READING = "普通键盘写法有 HK 与 SLP1 两种，同一个字母读音不同，请看读音选一种。";
@@ -346,14 +408,17 @@
     return `${where}混有两种写法：${describeMixture(found)}。整行照哪一种读都会错，请先把它们分成两行。${otherwise}`;
   }
 
+  /** kh, ai ... written with the single letters of SLP1 */
+  const joinDigraphs = (t) => t.replace(RE_SLP1_DIGRAPH, (c) => T.convertScript(c, "iast", "slp1"));
+
   /**
    * Words of the other scheme in a line read as `scheme`: `word` is the first one, `found` is set if the line has words
-   * of this scheme too. Small letters such as dh in SLP1 input have a notice of their own.
+   * of this scheme too. Words that only have dh, ai and the like for the single letters of SLP1 have a notice of their own.
    */
   function foreignWords(raw, scheme) {
     const other = scheme === "hk" ? "slp1" : "hk";
     const found = schemeEvidence(raw);
-    if (scheme === "slp1") found.hk = found.hk.filter(hasInnerCapital);
+    if (scheme === "slp1") found.hk = found.hk.filter((w) => T.convertScript(w, "hk", "iast") !== T.convertScript(joinDigraphs(w), "slp1", "iast"));
     if (!found[other].length) return null;
     return { word: found[other][0], other, found: found[scheme].length ? found : null };
   }
@@ -560,7 +625,7 @@
       const own = lines.map((l, i) => found[i][s].length > 0 && looksAscii(l.raw));
       const first = own.indexOf(true);
       if (first < 0) continue; // "bodhi" needs no rewriting
-      const word = found[first][s].find(isAsciiSchemeWord) || found[first][s][0];
+      const word = found[first][s].find(isMisreadAsIast) || found[first][s][0];
       actions.push({
         label: `把像 ${s.toUpperCase()} 的行改写成 IAST：${cutWord(T.convertScript(word, s, "iast"))}`,
         text: lines.map((l, i) => (own[i] ? rewriteInIast(l.raw, s) : l.raw) + l.sep).join(""),
@@ -598,12 +663,14 @@
     if (source === "devanagari" || source === "siddham") {
       const own = source === "devanagari" ? hasDeva : hasSidd;
       if (!own && hasLatin) {
-        const found = schemeEvidence(text);
-        const ascii = !RE_IAST_ONLY.test(plain) && looksAscii(text) && !(found.hk.length && found.slp1.length);
+        const why = `框内是罗马字母，而「输入方式」现为${SCRIPT_LABEL[source]}，因此没有转写。`;
+        const ascii = looksAscii(text);
+        const mixture = ascii && checkMixture(text);
+        if (mixture) return Object.assign(mixture, { text: why + mixture.text });
         return {
           level: "warn",
-          text: `框内是罗马字母，而「输入方式」现为${SCRIPT_LABEL[source]}，因此没有转写。`,
-          actions: ascii ? schemeActions(text) : [{ label: "改按 IAST 转写", source: "iast" }],
+          text: why,
+          actions: ascii && !RE_IAST_ONLY.test(plain) ? schemeActions(text) : [{ label: "改按 IAST 转写", source: "iast" }],
         };
       }
       if (own && (RE_IAST_ONLY.test(plain) || looksAscii(text) || commonFormHits(text, "iast", true).length)) {
@@ -629,7 +696,7 @@
         text:
           `「${sample}」像是普通键盘${both ? "" : "（HK）"}写法。IAST 不分大小写，照现在的输入方式会读成「${sample.toLowerCase()}」，` +
           "长音与带点字母都会丢失。" + (both ? CHOOSE_READING : ""),
-        actions: schemeActions(text),
+        actions: RE_IAST_ONLY.test(plain) ? lineActions(text) : schemeActions(text),
       };
     }
     const hits = commonFormHits(text, source, hasSpecialLetters(text, source));
@@ -646,7 +713,7 @@
       return {
         level: "warn",
         text: leftoverText(left, source) + (wantsHk ? "在 HK 写法里 z 代表 ś，在 SLP1 写法里代表 ṣ。" : ""),
-        actions: wantsHk && !checkMixture(text) ? schemeActions(text) : [],
+        actions: wantsHk ? schemeActions(text) : [],
       };
     }
     return null;
@@ -680,12 +747,12 @@
     return (plainText(raw).match(RE_WORD) || []).filter((w) => w.search(RE_SLP1_DIGRAPH) >= 0)[0] || "";
   }
 
-  /** The offer to write kh, ai ... with the single letters of SLP1, or null if no line has any. */
-  function digraphAction(lines, rejoin) {
-    const word = lines.filter((l) => !l.hasIast).map((l) => firstDigraphWord(l.raw)).filter(Boolean)[0];
+  /** The offer to write kh, ai ... with the single letters of SLP1, or null if no line has any. HK lines are left out. */
+  function digraphAction(lines, rejoin, foreign) {
+    const own = (l, i) => !l.hasIast && !foreign[i];
+    const word = lines.filter(own).map((l) => firstDigraphWord(l.raw)).filter(Boolean)[0];
     if (!word) return null;
-    const fix = (t) => t.replace(RE_SLP1_DIGRAPH, (c) => T.convertScript(c, "iast", "slp1"));
-    return { label: `换成 SLP1 写法：${fix(word)}`, text: rejoin((l) => (l.hasIast ? l.raw : mapPlain(l.raw, fix))) };
+    return { label: `换成 SLP1 写法：${joinDigraphs(word)}`, text: rejoin((l, i) => (own(l, i) ? mapPlain(l.raw, joinDigraphs) : l.raw)) };
   }
 
   /** The notice for HK / SLP1 input. Every line is judged in its own reading. */
@@ -697,7 +764,8 @@
     const toIastMode = { label: "输入方式改为 IAST", source: "iast" };
     const rejoin = (fn) => lines.map((l, i) => fn(l, i) + l.sep).join("");
 
-    const unlike = linesUnlikeIast(lines);
+    const foreign = lines.map((l) => foreignWords(l.raw, source));
+    const unlike = foreign.some(Boolean) ? [] : linesUnlikeIast(lines);
     if (unlike.length) {
       const raw = Array.from(unlike[0].raw.trim()).slice(0, 24).join("");
       return {
@@ -710,7 +778,6 @@
     }
 
     // Before anything about capitals: lower-casing SLP1 letters would lose them (vErocana -> verocana).
-    const foreign = lines.map((l) => foreignWords(l.raw, source));
     const mixedAt = foreign.findIndex((f) => f && f.found);
     const first = foreign.findIndex(Boolean);
     const otherNotice = () => {
@@ -759,7 +826,7 @@
 
     if (first >= 0) {
       const notice = otherNotice();
-      const digraphs = mixedAt < 0 && digraphAction(lines, rejoin);
+      const digraphs = mixedAt < 0 && digraphAction(lines, rejoin, foreign);
       if (digraphs) notice.actions.push(digraphs);
       return notice;
     }
@@ -792,7 +859,7 @@
           text:
             `SLP1 的送气音与 ai、au 都只用一个字母，例如 gh 写 G，ai 写 E。` +
             `「${word}」现在照字面读成 ${T.convertScript(word, "slp1", "devanagari")}。`,
-          actions: [digraphAction(lines, rejoin)],
+          actions: [digraphAction(lines, rejoin, foreign)],
         };
       }
     }
@@ -862,11 +929,12 @@
 
   /**
    * Line numbers of a lecture that need a word with the reader:
-   * `mixed` HK and SLP1 words in one line, `hk` HK or SLP1 spelling read as IAST, `slp1` SLP1 spelling read as HK, `doubts` HK lines with a capital that has two readings,
-   * `capitals` HK lines with sentence-case capitals, `plain` untagged letters.
+   * `mixed` HK and SLP1 words in one line, `hk` HK or SLP1 spelling read as IAST, `slp1` SLP1 spelling read as HK,
+   * `left` lines with letters that are no Sanskrit and would stand among the Siddham letters, `doubts` HK lines with a
+   * capital that has two readings, `capitals` HK lines with sentence-case capitals, `plain` untagged letters.
    */
   function checkLectureLines(text, mode, Docx) {
-    const out = { mixed: [], hk: [], slp1: [], doubts: [], capitals: [], plain: [] };
+    const out = { mixed: [], hk: [], slp1: [], left: [], doubts: [], capitals: [], plain: [] };
     const lines = text.split("\n");
     const isSanskrit = (ln) =>
       Docx.parseCollationText(ln, { romanInputScript: mode, hkToIast }).some((b) => b.lines.some((l) => l.track === "iast"));
@@ -888,10 +956,11 @@
         out.slp1.push(i);
       } else if (untagged) {
         out.plain.push(i);
-      } else if (scheme === "hk") {
-        const { read } = readLectureLine(ln);
+      } else {
+        const read = scheme === "hk" ? readLectureLine(ln).read : { doubts: [], slips: false };
         if (read.doubts.length && (read.hasIast || (besideIast && !m))) out.doubts.push(i);
         else if (read.slips) out.capitals.push(i);
+        else if (lettersLeftInLine(ln, mode).length) out.left.push(i);
       }
     });
     return out;
@@ -904,9 +973,21 @@
     return found.hk.length ? "hk" : found.slp1.length ? "slp1" : asciiReadings(body) ? "" : "any";
   }
 
-  function describeMixedLine(line) {
-    const hk = /^\s*\[hk\]/i.test(line);
-    return mixedLineText("这一行", schemeEvidence(line.replace(RE_LINE_TAG, "")), `若确是 HK 写法，${hk ? "不必理会" : "请自己在行首标上 [HK]"}。`);
+  /** The scheme a lecture line is read in: that of its tag, or else the one selected for the page. */
+  function lineScheme(line, mode) {
+    const m = RE_LINE_TAG.exec(line);
+    return m ? m[1].toLowerCase() : mode;
+  }
+
+  /** Latin letters of a lecture line that stay as they are when it is converted: w, x. */
+  function lettersLeftInLine(line, mode) {
+    const { read } = readLectureLine(line);
+    return lineScheme(line, mode) === "hk" ? unconvertedLetters(read.text, read.source) : unconvertedLetters(read.raw, "iast");
+  }
+
+  function describeMixedLine(line, mode) {
+    const ways = lineScheme(line, mode) === "hk" ? "若确是 HK 写法，可以不改。" : "若确是 HK 写法，请自己在行首标上 [HK]。";
+    return mixedLineText("这一行", schemeEvidence(line.replace(RE_LINE_TAG, "")), ways);
   }
 
   function describeLectureDoubts(lines) {
@@ -942,7 +1023,7 @@
     asciiReadings,
     readingFlaws,
     schemeEvidence,
-    isAsciiSchemeWord,
+    isMisreadAsIast,
     looksAscii,
     hkToIast,
     checkInput,
@@ -951,6 +1032,7 @@
     outputLines,
     checkLectureLines,
     lineLean,
+    lettersLeftInLine,
     describeMixedLine,
     describeLectureDoubts,
     settleLectureLine,

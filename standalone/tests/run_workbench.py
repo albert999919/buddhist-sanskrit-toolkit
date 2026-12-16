@@ -22,7 +22,7 @@ def main() -> int:
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         script = HERE / "browser" / "workbench.mjs"
-        return subprocess.run(["node", str(script), url, *sys.argv[1:2]], timeout=300, check=False).returncode
+        return subprocess.run(["node", str(script), url, *sys.argv[1:2]], timeout=900, check=False).returncode
     finally:
         server.shutdown()
         server.server_close()

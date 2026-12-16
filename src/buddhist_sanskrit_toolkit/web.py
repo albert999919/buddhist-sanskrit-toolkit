@@ -474,7 +474,8 @@ namo bhagavate vajrasattvāya | oṃ vajrācārya mahāmudrāṃ maṇḍale dar
       <button class="action accent-btn" onclick="downloadExport('html')">导出离线讲义 (.html)</button>
       <button class="tab-btn" onclick="loadRuleTable()">查看内置唐宋译名规约总表</button>
     </div>
-    <div id="tm-export"></div>
+    <div id="tm-export-docx"></div>
+    <div id="tm-export-html" style="margin-top:12px"></div>
     <div id="tm-results"></div>
   </section>
 </main>
@@ -603,8 +604,9 @@ function conflictList(conflicts, total) {
   };
   const mixed = c => c.mixed.length ? '<br><b>这一行混有两种写法：</b>'
     + c.mixed.map(([scheme, word, read]) => `${mono(word)} 像 ${SCHEME_NAMES[scheme]}，读 ${mono(read)}`).join('；') + '。请分成两行。' : '';
+  const leftover = c => c.readings.length ? '' : `<br>${SCHEME_NAMES[c.unread[0][0]]} 没有字母 ${esc(c.unread[0][1])}，会原样留在梵字里。`;
   return '<ul>' + conflicts.map(c =>
-    `<li>第 ${c.line} 行：${mono(c.text)}（${c.tokens.map(esc).join('、')}）`
+    `<li>第 ${c.line} 行：${mono(c.text)}（${c.tokens.map(esc).join('、')}）` + leftover(c)
     + c.readings.filter(r => r[0] !== 'iast').map(r => reading(c, r)).join('') + mixed(c) + '</li>'
   ).join('') + more + '</ul>';
 }
@@ -660,9 +662,10 @@ function dropQuestion(id, hint) {
   if (ask) ask.outerHTML = `<div class="box">${hint}</div>`;
 }
 const TR_CHANGED = '原文或设置已改动，请再点「立即转换」。';
-const tmChanged = fmt => `文稿或设置已改动，${fmt === 'docx' ? 'Word 文档' : '离线讲义'}没有导出。请再点导出按钮。`;
+const FORMAT_NAMES = {docx: 'Word 文档', html: '离线讲义'};
+const tmChanged = fmt => `文稿或设置已改动，${FORMAT_NAMES[fmt]}没有导出。请再点导出按钮。`;
 const dropTranslitQuestion = () => dropQuestion('tr-ask', TR_CHANGED);
-const dropExportQuestion = () => dropQuestion('tm-ask', '文稿或设置已改动，没有导出。请再点导出按钮。');
+const dropExportQuestions = () => Object.keys(FORMAT_NAMES).forEach(fmt => dropQuestion('tm-ask-' + fmt, tmChanged(fmt)));
 function askAboutScheme(data, asked) {
   const picked = asked.source;
   const usable = data.schemes.filter(s => s.fits_all).map(s => s.scheme);
@@ -833,24 +836,26 @@ async function loadRuleTable() {
     put('tm-results', html, task);
   } catch (e) { if (mayShow(task, 'tm-results')) renderError('tm-results', e.message); }
 }
-// Word and HTML are separate tasks, both may be under way for the same text. A file made from a text that has been
-// changed in the meantime is not saved, so that an old draft never arrives after a new one.
+// Word and HTML are separate tasks, both may be under way for the same text, and each has its own place for its question,
+// so that the answer to one never stands under the button of the other. A file made from a text that has been changed in
+// the meantime is not saved, so that an old draft never arrives after a new one.
 async function downloadExport(fmt, keep = null) {
   const task = startTask('export-' + fmt, () => tmState(fmt));
   const now = task.asked;
-  const area = document.getElementById('tm-export');
-  area.innerHTML = '';
+  const at = 'tm-export-' + fmt;
+  const name = FORMAT_NAMES[fmt].replace(/^(?=\w)/, ' '); // a space between Chinese and Latin letters
+  put(at, '');
   try {
     if (!(keep && sameState(keep, now))) {
       const chk = await postJSON('/api/export-check', {text: now.text});
-      if (!mayShow(task, 'tm-export', tmChanged(fmt))) return;
+      if (!mayShow(task, at, tmChanged(fmt))) return;
       if (chk.conflict_total) {
-        area.innerHTML = `<div class="box ask-box" id="tm-ask">
-          <b>导出之前请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
+        put(at, `<div class="box ask-box" id="tm-ask-${fmt}">
+          <b>导出${name}之前，请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
           ${conflictList(chk.conflicts, chk.conflict_total)}
-          <button type="button" class="action accent-btn" id="tm-anyway">不改，照现在的文稿导出</button></div>`;
-        document.getElementById('tm-anyway').onclick = () => {
-          if (sameState(now, tmState(fmt))) downloadExport(fmt, now); else dropExportQuestion();
+          <button type="button" class="action accent-btn" id="tm-anyway-${fmt}">不改，照现在的文稿导出${name}</button></div>`);
+        document.getElementById('tm-anyway-' + fmt).onclick = () => {
+          if (sameState(now, tmState(fmt))) downloadExport(fmt, now); else dropExportQuestions();
         };
         return;
       }
@@ -873,7 +878,7 @@ async function downloadExport(fmt, keep = null) {
       throw new Error(err.error || ('HTTP ' + res.status));
     }
     const blob = await res.blob();
-    if (!mayShow(task, 'tm-export', tmChanged(fmt))) return;
+    if (!mayShow(task, at, tmChanged(fmt))) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -882,14 +887,14 @@ async function downloadExport(fmt, keep = null) {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-  } catch (e) { if (mayShow(task, 'tm-export', tmChanged(fmt))) renderError('tm-export', e.message); }
+  } catch (e) { if (mayShow(task, at, tmChanged(fmt))) renderError(at, e.message); }
 }
 for (const [ids, drop] of [
   [['tr-input', 'tr-source', 'tr-sign'], () => { dropTranslitQuestion(); isFresh('tr-results'); }],
   [['lt-input', 'lt-bija', 'lt-sandhi', 'lt-case'], () => isFresh('lt-results')],
   [['mt-input', 'mt-script', 'mt-bhs'], () => isFresh('mt-results')],
   [['tm-input'], () => isFresh('tm-results')],
-  [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestion]
+  [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestions]
 ]) {
   for (const id of ids) for (const type of ['input', 'change']) document.getElementById(id).addEventListener(type, drop);
 }
@@ -933,14 +938,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         """Schemes the reported lines may be written in, most often the likelier one first.
 
         ``fits_all`` is false where changing the scheme for the whole text would only move the error to other words.
-        HK and SLP1 are offered together, unless the text has words that fit only the one and words that fit only the
-        other: the reader decides by the sound.
+        HK and SLP1 are offered together: the reader decides by the sound. If the text has words that fit only the one and
+        words that fit only the other, no scheme fits all of it, IAST included.
         """
         likelier = Counter(c.suggested for c in conflicts)
         named = dict.fromkeys(scheme for c in conflicts for scheme, _ in c.readings)
-        keyboard = not has_iast_letters(text) and len(first_evidence(text)) < 2
+        one_kind = len(first_evidence(text)) < 2
+        iast = has_iast_letters(text)
         return [
-            {"scheme": scheme, "fits_all": keyboard if scheme != "iast" else not find_scheme_conflicts(text, "iast")}
+            {"scheme": scheme, "fits_all": one_kind and (not find_scheme_conflicts(text, "iast") if scheme == "iast" else not iast)}
             for scheme in sorted(named, key=lambda s: -likelier[s])
         ]
 

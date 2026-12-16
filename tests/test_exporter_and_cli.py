@@ -293,6 +293,21 @@ class TestExporterWebAndCLI(unittest.TestCase):
                 self.assertEqual([(s["scheme"], s["fits_all"]) for s in data["schemes"]], offers, (text, source))
                 # With words of both kinds the answer says where the first of each stands
                 self.assertEqual(len(data["mixed"]), 2 if offers and not any(f for _, f in offers) and "ṃ" not in text else 0)
+            # HK and SLP1 in one text: no scheme fits all of it, IAST neither, whichever was selected; IAST alone can still be chosen back
+            for text in ("oṃ\nziva Paw ||", "oṃ\nziva ||\nPaw ||", "oṃ ziva Paw ||", "ziva maRi", "phaT ||\nPaw ||"):
+                for source in ("iast", "hk", "slp1"):
+                    data = ask("/api/translit", {"text": text, "source": source})
+                    self.assertTrue(data["conflict_total"], (text, source))
+                    self.assertEqual({m["scheme"] for m in data["mixed"]}, {"hk", "slp1"}, (text, source))
+                    self.assertFalse(any(s["fits_all"] for s in data["schemes"]), (text, source, data["schemes"]))
+            for source in ("hk", "slp1"):
+                data = ask("/api/translit", {"text": "oṃ maṇipadme hūṃ\nbodhisattva ||", "source": source})
+                self.assertEqual([s["scheme"] for s in data["schemes"] if s["fits_all"]], ["iast"], source)
+            # Before an export every line that would be read wrongly, or keep Latin letters between the aksharas, is named
+            for text, line in (("[HK] phaT ||\n\nPaw ||", 3), ("[HK] phaT ||\n\n[HK] Paw ||", 3), ("oṃ ziva ||", 1), ("[IAST] gaxa ||", 1)):
+                self.assertEqual([c["line"] for c in ask("/api/export-check", {"text": text})["conflicts"]], [line], text)
+            for text in ("[HK] phaT ||\n\n[IAST] phaṭ ||", "bodhisattva ||", "[HK] phaT ||\n\n见 https://zA.example/Paw 与 T18n0861"):
+                self.assertEqual(ask("/api/export-check", {"text": text})["conflict_total"], 0, text)
             far = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "phaT", "source": "iast"})
             self.assertEqual([(m["scheme"], m["line"], m["word"]) for m in far["mixed"]], [("slp1", 1, "maRipadme"), ("hk", 31, "phaT")])
             last = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "maRi maNi", "source": "iast"})

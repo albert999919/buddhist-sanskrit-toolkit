@@ -100,6 +100,14 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     ev(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   const val = (selector) => ev(`document.querySelector(${JSON.stringify(selector)}).value`);
   const txt = (selector) => ev(`document.querySelector(${JSON.stringify(selector)}).textContent`);
+  /** Wait until an expression in the page holds. Returns false when it still does not after `ms`. */
+  const until = async (expr, ms = 8000) => {
+    for (let t = 0; t < ms; t += 100) {
+      if (await ev(`!!(${expr})`)) return true;
+      await sleep(100);
+    }
+    return false;
+  };
   // Only what this page can produce; a fresh Chrome profile also drops its own component packages here.
   const files = () => fs.readdirSync(downloads).filter((f) => /\.(png|docx|ttf)$/.test(f));
   const newFile = async (before, ms = 4000) => {
@@ -120,5 +128,5 @@ export async function launch({ browser = "chrome", port = 9391, preload = "", wi
     try { child.kill(); } catch { /* gone */ }
     try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still locked: leave it in temp */ }
   };
-  return { send, ev, allowClipboardRead, open, click, type, retype, choose, val, txt, files, newFile, shot, close, requests, exceptions, downloads };
+  return { send, ev, allowClipboardRead, open, click, type, retype, choose, val, txt, until, files, newFile, shot, close, requests, exceptions, downloads };
 }
