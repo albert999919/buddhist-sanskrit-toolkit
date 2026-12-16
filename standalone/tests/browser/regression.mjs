@@ -92,6 +92,31 @@ await guard("slips", async () => {
   await b.click("#tr-notice button");
   ok("照提示改成 SLP1 后读对", (await b.txt("#out-iast")) === "oṃ maṇipadme hūṃ", await b.txt("#out-iast"));
   await b.choose("#tr-source", "iast");
+  // HK and SLP1 words in one line: no button, whichever scheme is selected
+  for (const [t, hk, slp1] of [["oM maNipadme hUM oM maRipadme hUM", "maNipadme", "maRipadme"], ["kSa suKa", "kSa", "suKa"],
+    ["oM maRipadme hUM phaT", "phaT", "maRipadme"]])
+    for (const scheme of ["iast", "hk", "slp1"]) {
+      await b.choose("#tr-source", scheme);
+      await b.retype("#tr-input", t);
+      const said = await b.txt("#tr-notice");
+      ok(`同一行混写 HK 与 SLP1，${scheme} 档：指出两个词，没有按钮`, (await b.ev(labels)) === "" && said.includes(`「${hk}」像 HK`)
+        && said.includes(`「${slp1}」像 SLP1`) && said.includes("分成两行"), said);
+    }
+  // In different lines: each kind of line is rewritten by its own button, and the result is right
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", "oM maNipadme hUM\noM maRipadme hUM\nkSa phaT");
+  const apart = await b.ev(labels);
+  ok("分处两行：没有整篇改选的按钮，只有分别改写", /把像 HK 的行.*maṇipadme.*把像 SLP1 的行.*maṇipadme/.test(apart) && !/改按/.test(apart), apart);
+  await b.click("#tr-notice button:nth-of-type(2)");
+  ok("先改写像 SLP1 的行，其余各行不动", (await b.val("#tr-input")) === "oM maNipadme hUM\noṃ maṇipadme hūṃ\nkSa phaT", await b.val("#tr-input"));
+  await b.click("#tr-notice button");
+  ok("再照提示读 HK，各行都读对", (await b.txt("#out-iast")) === "oṃ maṇipadme hūṃ\noṃ maṇipadme hūṃ\nkṣa phaṭ", await b.txt("#out-iast"));
+  await b.choose("#tr-source", "iast");
+  await b.retype("#tr-input", "kfta");
+  ok("HK 没有的字母在按钮上写明", /SLP1.*kṛta.*HK.*没有字母 f/.test(await b.ev(labels)), await b.ev(labels));
+  await b.choose("#tr-source", "hk");
+  ok("HK 方式下的 kfta 有提示", /SLP1.*kṛta/.test(await b.ev(labels)), await b.ev(labels));
+  await b.choose("#tr-source", "iast");
   await b.retype("#tr-input", "oṃ 见T08n0251_p0848c21 T18n0861_001");
   ok("带行号与卷号的经号不被转写", (await b.txt("#out-siddham")).endsWith("见T08n0251_p0848c21 T18n0861_001"), await b.txt("#out-siddham"));
   await b.retype("#tr-input", `<img src=x onerror="window.__xss=1"> zAnti`);
@@ -330,6 +355,24 @@ await guard("append", async () => {
   ok("讲义里的 SLP1 行并列两读", (await b.ev(`document.querySelectorAll("#doc-check button").length`)) === 2, await b.txt("#doc-check"));
   await b.click("#doc-check button");
   ok("讲义里的 SLP1 行改写成 IAST", (await b.val("#doc-input")).includes("oṃ maṇipadme hūṃ"), await b.val("#doc-input"));
+  const buttons = () => b.ev(`[...document.querySelectorAll("#doc-check button")].map((x) => x.textContent).join(" / ")`);
+  for (const [t, hk, slp1] of [["oM maNipadme hUM oM maRipadme hUM", "maNipadme", "maRipadme"], ["kSa suKa", "kSa", "suKa"],
+    ["[HK] oM maRipadme hUM phaT", "phaT", "maRipadme"]]) {
+    await b.retype("#doc-input", t);
+    const said = await b.txt("#doc-check");
+    ok(`讲义同一行混写（${t}）：指出两个词，没有按钮`, (await buttons()) === "" && said.includes(`「${hk}」像 HK`) && said.includes(`「${slp1}」像 SLP1`), said);
+    ok("讲义原文没有被改动", (await b.val("#doc-input")) === t, await b.val("#doc-input"));
+  }
+  // The same words, one kind to a line: two buttons, and the Word file has the right text
+  await b.retype("#doc-input", "oM maRipadme hUM ||\n\nphaT ||\n\nvAza ||");
+  ok("讲义分行后，SLP1 行单独发问", /SLP1.*maṇipadme.*HK.*maṛipadme/.test(await buttons()), await buttons());
+  await b.click("#doc-check button");
+  ok("只改写这一行", (await b.val("#doc-input")) === "[IAST] oṃ maṇipadme hūṃ ||\n\nphaT ||\n\nvAza ||", await b.val("#doc-input"));
+  await b.click("#doc-check button");
+  ok("HK 行标上 [HK]，判不出的行另行发问", /^\[HK\] phaT[^]*\nvAza/m.test(await b.val("#doc-input")) && /vāśa.*vāṣa/.test(await buttons()), await b.val("#doc-input"));
+  await b.click("#doc-check button:nth-of-type(2)");
+  const separated = await exported("exportLectureDocx");
+  ok("分行改正后，导出的 Word 各行都读对", ["oṃ maṇipadme hūṃ", "ओं मणिपद्मे हूं", "phaṭ", "फट्", "vāṣa"].every((x) => separated.includes(x)), separated);
   await b.retype("#doc-input", "vajra\n\nhUM khaM ||");
   await sleep(500);
   ok("讲义有分行预览", /vajra/.test(await b.ev(`(document.getElementById("doc-preview") || {}).textContent || ""`)));

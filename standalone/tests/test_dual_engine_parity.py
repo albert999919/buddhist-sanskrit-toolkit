@@ -208,6 +208,14 @@ def build_scheme_lines(count: int = 6000) -> list[str]:
     ]
     extra = ["The", "Heart", "Sutra", "OpenXML", "T08n0251", "T18p0188c17-18", "||", ".", "1.2", "maNi", "XII"]
     letters = "aAiIuUfRNGYJSzwWqQKCTDPBMHEOeo"
+    known = (
+        "maṇi padme vajra prajñā bodhi bodhicittaṃ śūnyatā śāntiṃ hūṃ phaṭ kṣaḥ kṛtvā sarva svara śarīraṃ śiva dharma buddha "
+        "sukha duḥkha maṇḍala guṇa koṭi puruṣa viśeṣa śrī hrīḥ jñāna saṃgha ghaṇṭā mahā deśe pañca pāṣāṇa ṣaṭ ṣoḍaśa eṣa tathāgata "
+        "sādhu madhye krodha artha nātha sattva caitya gaurī śata praviśya dṛṣṭvā rakṣa oḍiyāna viṣaṃ niśā"
+    ).split()
+    for _ in range(count // 2):  # real words, in one scheme or the other from word to word
+        words = [convert_script(rng.choice(known), "iast", rng.choice(["hk", "slp1", "slp1", "iast"])) for _ in range(rng.randint(1, 5))]
+        out.append(" ".join(w[0].upper() + w[1:] if rng.random() < 0.1 else w for w in words))
     for _ in range(count):
         line = " ".join(
             "".join(rng.choice(CONSONANTS_CANONICAL) + rng.choice(VOWELS_CANONICAL) for _ in range(rng.randint(1, 4)))
@@ -224,10 +232,13 @@ def build_scheme_lines(count: int = 6000) -> list[str]:
 
 
 def python_readings(line: str) -> list:
-    """What both programs must agree on: the faults counted in each reading, and the order in which they are offered."""
+    """What both programs must agree on: the faults counted in each reading, the order in which they are offered, the
+    words that speak for either scheme, and those that can hardly be IAST."""
     plain = scheme_check._blank_protected_spans(line)
     order = [scheme for scheme, _ in scheme_check.ascii_readings(plain)]
-    return [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1"), order]
+    evidence = [list(words) for words in scheme_check.scheme_evidence(plain).values()]
+    ascii_words = [w for w in scheme_check._ascii_words(plain) if scheme_check._is_ascii_scheme_word(w)]
+    return [scheme_check.reading_flaws(plain, "hk"), scheme_check.reading_flaws(plain, "slp1"), order, *evidence, ascii_words]
 
 
 def run_node_batch(cases: list, lectures: list[str], scheme_lines: list[str], out_docx_path: Path) -> dict:
@@ -280,9 +291,11 @@ async function main() {{
   const segs = payload.lectures.map((t) => docxExp.segmentByScript(t));
   const readings = payload.schemeLines.map((t) => {{
     const r = check.asciiReadings(t);
-    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"], check.looksAscii(t)];
+    const found = check.schemeEvidence(t);
+    const asciiWords = check.plainWords(t).filter(check.isAsciiSchemeWord);
+    return [check.readingFlaws(t, "hk"), check.readingFlaws(t, "slp1"), r ? r.order : ["hk"], found.hk, found.slp1, asciiWords, check.looksAscii(t)];
   }});
-  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings }}));
+  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, commonWords: check.COMMON_WORD_PARTS }}));
 }}
 main().catch((e) => {{ console.error(e); process.exit(1); }});
 """
@@ -455,14 +468,17 @@ def main() -> None:
             assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
         print(f"PASS: {len(lectures)} random lectures parsed and segmented identically.")
 
-        orders = set()
+        assert node_out["commonWords"] == scheme_check._COMMON_RE.pattern, "The list of frequent words differs"
+        orders, kinds = set(), set()
         for line, js in zip(scheme_lines, node_out["readings"], strict=True):
             *js, warned = js
             assert js == python_readings(line), f"HK/SLP1 judgement differs: {line!r}\n  PY={python_readings(line)}\n  JS={js}"
             assert warned or not scheme_check.check_line(scheme_check._blank_protected_spans(line), "iast")[0], f"Only Python warns: {line!r}"
             orders.add(tuple(js[2]))
+            kinds.add((bool(js[3]), bool(js[4])))
         assert orders == {("hk",), ("hk", "slp1"), ("slp1", "hk")}, orders
-        print(f"PASS: {len(scheme_lines)} HK/SLP1 lines: both readings judged and ordered identically; the page warns wherever Python does.")
+        assert len(kinds) == 4, kinds  # words of one scheme, of the other, of both, of none
+        print(f"PASS: {len(scheme_lines)} HK/SLP1 lines: readings, order and evidence identical; the page warns wherever Python does.")
 
         verify_docx_and_odttf(tmp_docx)
         print(

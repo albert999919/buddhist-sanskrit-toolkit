@@ -9,7 +9,7 @@ A single offline HTML page for users without Python. This folder holds its sourc
 | 位置 | 内容 |
 |---|---|
 | `src/translit.js` | 转写引擎，与 Python 版 `translit.py` 逐例对照 |
-| `src/input_check.js` | 逐行判读 HK 与 IAST、HK 与 SLP1 两读、误写提示 |
+| `src/input_check.js` | 逐行判读 HK 与 IAST、HK 与 SLP1 两读与混写、误写提示；判别规则与 Python 版 `scheme_check.py` 逐行对照 |
 | `src/docx_export.js` | Word 讲义，内嵌悉昙字体 |
 | `src/image_card.js`、`src/ui.js`、`src/template.html` | 图片、界面、网页骨架 |
 | `src/readme.txt` | 压缩包里的「先读我.txt」 |

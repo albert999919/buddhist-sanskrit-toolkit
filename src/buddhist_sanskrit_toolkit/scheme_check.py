@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
+import os
 import re
 import unicodedata
 
@@ -41,8 +42,8 @@ _LOWER_WORD_CAPITAL_RE = re.compile(
     r"|(?<=[aAiIuUeo])S(?=[aAiIuUeo][MHms]?$|ay[aAe])"  # doSa, deSe, praveSayet; not guhyaSamaja
     r"|(?<=[aiuAIU])T(?=$|T|h[aAiIuUey])|D(?=g[aAe])"  # phaT, paThati, khaDga
 )
-# SLP1 spellings without any capital: kfta, dfzwi
-_SLP1_SMALL_RE = re.compile(r"[kgvmpbtdBDjhs][fF][tdnkgcjpbmvzhRwWqQSTDNGKCJPBHM]|z[wWR]")
+# SLP1 spellings without any capital: kfta, dfzwi, rakza
+_SLP1_SMALL_RE = re.compile(r"[kgvmpbtdBDjhs][fF][tdnkgcjpbmvzhRwWqQSTDNGKCJPBHM]|z[wWR]|kz")
 # SLP1 aspirates: suKa, boDi, budDa, arTa, gacCati
 _SLP1_ASPIRATE_RE = re.compile(
     r"(?:[aAiIuUfFeEoOMN][KGCJWQTDPB]|kK|gG|cC|jJ|wW|qQ|tT|dD|pP|bB|[gb]D|dB|[rl][KGTDPB]|[nm][TDPB]|Y[CJ]|s[KTP])"
@@ -50,9 +51,34 @@ _SLP1_ASPIRATE_RE = re.compile(
 )
 _VOWELS = frozenset("a ā i ī u ū ṛ ṝ ḷ ḹ e ai o au".split())
 _STOPS = frozenset("k g c j ṭ ḍ t d p b".split())
-_DENTALS = frozenset("t th d dh n".split())
+_ASPIRATES = frozenset("kh gh ch jh ṭh ḍh th dh ph bh".split())
 _RETROFLEX_STOPS = frozenset("ṭ ṭh ḍ ḍh".split())
-_DENTAL_STOPS = frozenset("t th d dh".split())
+# What may follow these consonants besides a vowel, a mark or the end of the word
+_FOLLOWERS = {
+    "ṅ": frozenset("k kh g gh ṅ n m h ś ṣ s".split()),
+    "ñ": frozenset("c ch j jh ñ ś".split()),
+    "ṇ": frozenset("ṭ ṭh ḍ ḍh ṇ m y v h".split()),
+    "ś": frozenset("c ch n m y r l v ś".split()),
+    "ṣ": frozenset("k kh ṭ ṭh ṇ p ph m y v ṣ".split()),
+}
+# What may stand before ṭ ṭh ḍ ḍh besides a vowel or a mark
+_BEFORE_RETROFLEX = frozenset("ṭ ḍ ṇ ṣ k".split())
+# Parts of frequent words, in IAST. They tell the schemes apart where the sounds alone do not: boDi is bodhi in SLP1
+# and boḍi in Harvard-Kyoto, prajJA is prajñā in Harvard-Kyoto and prajjhā in SLP1.
+_COMMON_RE = re.compile(
+    "^(?:khaṃ$|math[aā]|ath[aāo]|kath[aā]|yath|tathā|eṣ[aāo]|ṣaḍ|ṣaṇ|ṣaṣ|ṣaṭ|śar(?:aṇ|īr)|śat(?:ru|ā|e|aṃ|ena)|śaṅk|śast|śanai|śaṃk|śāṃ|śo[bckṣ]|śīr|śīt|śve|śuc|śur|śuk|dhī|ḍām|ḍom|oḍ[iy]|paṭ|naṭ|ghor|chāy)"
+    "|b[ou]dh|dharm|dhar[aāo]|dhār|dhātu|dhyā|dhūp|dhruv|dhvaj|sādh|[sāa]mādh|vidh|adhi|adho|adhv|nidh|madhy|medh|mūrdh|krodh|rudh[iry]|badh|dadh|sudh|sidh|udh[aāv]|yudh|vadh"
+    "|bhagav|bhūt|bhūm|bhāv|khād|tathāg|[iy]athā|sarvath|anyath|prath|caturth|arth|mithy|pṛth|nāth|gāth|vīth|rath[aāe]|amogh|megh|ghoṣ|ghaṇṭ|vighn|saṃgh|jaṅgh|ghāt|ghṛt"
+    "|chind|chatr|phal|phaṭ|sphar|sphur|vairoc|maitr|[aā]iv|prajñ|jñ|maṇ[iḍ]|guṇ|karuṇ|paṭal|paṭṭ|paṭā|paṭh|pāṭh|pīṭh|nāṭ[aāy]|kūṭ|koṭ|kuṭ|puṭ"
+    "|ghaṭ|jaṭ|lāṭ|vikaṭ|kaṭ[āe]|araṭ|karoṭ|sphuṭ|truṭ|vaṣaṭ|[aā]uṣaṭ|ḍāk|cūḍ|krīḍ|pīḍ|nāḍ[iī]|garuḍ|khaḍg|ṣoḍaś|jhaṭ|tāḍ|jaḍ|gūḍh|dṛḍh|mūḍh|rūḍh|līḍh|gāḍh"
+    "|śūny|śānt|śārip|śakt|śiv|śaśi|śir[ao]|śīl|śīrṣ|śatr|śabd|śāk|śās|śaraṇ|śuddh|śubh|śodh|śūl|śmaś|śākh|śikh|śaṅkh|śvās|śraddh|śrāv|śrut|śrot|śrī|śre|ślok|śṛṇ|śṛṅ"
+    "|kāś|deś|(?:^|[^dr])veś[aāeoy]|dveṣ|śvar|kliś|viṃś|triṃś|diś[aāiyo]|praviś|āviś|āveś|upaviś|viśe|viśv|viśāl|viśār|viśat|aśv|pārśv|darś|sparś|paśy|paśu|pāś[aāeo]|nāś|naś[yt]|vaś[aāīoy]|kuś[aāo]|keś[aāeo]|kośa|kleś"
+    "|īśv|īśa|raśm|yaśa|yaśā|daś[aāy]|kalaś|aiśān|[iu]niś|aniśa|rn?niś|niśam|niśā|saṃś|aśeṣ|upaśam|praśam|praśas|piśāc|śc|[aā]naś"
+    "|eṣā[mṃ]|eṣ[uv]$|viṣam|viśeṣ|śeṣ|puruṣ|doṣ|roṣ|toṣ|poṣ|tuṣ|duṣ|puṣ|yoṣ|bhāṣ|bhūṣ|bhīṣ|bhiṣ|abhiṣ|harṣ|varṣ|karṣ|niṣ(?:īd|edh|ev|aṇ|ād|y)|kaṣāy|kāṣāy|pāṣāṇ|īṣat|uṣṇ"
+    "|[^v]iṣy|bhaviṣ|^viṣ(?:a[myṃḥk]|āṇ|āp)|nirviṣ|preṣ|pratyūṣ|[kdmghsv]ṛ[ṣśtd]|nṛty|gṛh|kṣ"
+)
+# Aspirates that are frequent in Sanskrit and rare in English
+_ASPIRATE_RE = re.compile("[kbdjṭḍ]h|cch|sth")
 
 
 @dataclass(slots=True, frozen=True)
@@ -63,6 +89,9 @@ class SchemeConflict:
     selected: str  # scheme the line is read in
     suggested: str  # scheme the line seems to be written in; the likelier one if there are two
     readings: tuple[tuple[str, str], ...] = ()  # every scheme it may be written in, with that reading in IAST
+    unread: tuple[tuple[str, str], ...] = ()  # (scheme, letters it does not have), for the readings in which some are left
+    # Only if the line mixes HK and SLP1: (scheme, word, reading) of a word that fits HK only and of one that fits SLP1 only
+    mixed: tuple[tuple[str, str, str], ...] = ()
 
 
 def _blank_protected_spans(text: str) -> str:
@@ -108,23 +137,50 @@ def _word_flaws(word: str, scheme: str) -> int:
         after = tokens[i + 1].value if i + 1 < len(tokens) else ""
         if i == 0 and word[0].isupper():
             continue
+        v = tok.value
+        consonant_after = i + 1 < len(tokens) and tokens[i + 1].kind == "cons"
+        consonant_before = i > 0 and tokens[i - 1].kind == "cons"
         if tok.kind == "other":
             flaws += _has_inner_capital(word) or bool(_SLP1_SMALL_RE.search(word))
         elif tok.kind == "vowel":
             flaws += prev in _VOWELS or (i > 0 and tokens[i - 1].kind == "mark")
-        elif tok.value in ("ṅ", "ñ"):
-            flaws += after in _VOWELS and prev not in ("ṅ", "ñ", "j", "c")
-        elif tok.value == "h":
-            flaws += prev in _STOPS
-        elif tok.value == "ṣ":
-            following = tokens[i + 2].value if i + 2 < len(tokens) else ""
-            at_head = i == 0 and not (after in ("ṭ", "ṭh") or (after in ("a", "o") and following in ("ṭ", "ḍ", "ṇ", "ṣ")))
-            flaws += at_head or after in _DENTAL_STOPS or after == "ś"
-        elif tok.value == "ś":
-            flaws += prev == "k" or after in _DENTAL_STOPS or after in _RETROFLEX_STOPS or after in ("s", "ṣ")
-        elif tok.value in _DENTALS:
-            flaws += after in _RETROFLEX_STOPS
+        elif v == "h":
+            flaws += prev in _STOPS or prev in _ASPIRATES
+        elif v in _ASPIRATES and (after in _STOPS or after in _ASPIRATES):
+            flaws += 1
+        elif v in _RETROFLEX_STOPS:
+            flaws += consonant_before and prev not in _BEFORE_RETROFLEX
+        elif v in _FOLLOWERS:
+            if v in ("ṅ", "ñ"):
+                bad = after in _VOWELS and prev not in ("ṅ", "ñ", "j", "c")
+            elif v == "ṇ":
+                bad = after == "h" and consonant_before
+            elif v == "ś":
+                bad = prev == "k"
+            else:
+                third = tokens[i + 2].value if i + 2 < len(tokens) else ""
+                bad = i == 0 and not (after in ("ṭ", "ṭh") or (after in ("a", "o") and third in ("ṭ", "ḍ", "ṇ", "ṣ")))
+            flaws += bad or (consonant_after and after not in _FOLLOWERS[v])
     return flaws
+
+
+def _familiar(reading: str) -> int:
+    """2 if a word read in IAST contains part of a frequent word, 1 if at least an aspirate, else 0."""
+    return 2 if _COMMON_RE.search(reading) else int(bool(_ASPIRATE_RE.search(reading)))
+
+
+@lru_cache(maxsize=8192)
+def _word_scheme(word: str) -> str:
+    """Return "hk" or "slp1" if ``word`` makes sense in that scheme only, or an empty string if it cannot be told."""
+    hk, slp1 = _word_flaws(word, "hk"), _word_flaws(word, "slp1")
+    if len(word) < 3 or word.isupper() or (hk and slp1):
+        return ""
+    plain = word.lower() if word[1:].islower() else word  # Sarva, This: the capital may only start a sentence
+    hk_known, slp1_known = (_familiar(_read_word(plain, scheme)) for scheme in ("hk", "slp1"))
+    if not hk and not slp1:
+        return "hk" if hk_known == 2 > slp1_known else "slp1" if slp1_known == 2 > hk_known else ""
+    fits, known = ("hk", hk_known) if slp1 else ("slp1", slp1_known)
+    return fits if known or _is_ascii_scheme_word(word) else ""
 
 
 def reading_flaws(line: str, scheme: str) -> int:
@@ -142,6 +198,19 @@ def _preview(line: str, scheme: str) -> str:
     return _WORD_RE.sub(lambda m: _read_word(m.group(0), scheme), unicodedata.normalize("NFC", line)).strip()
 
 
+def scheme_evidence(line: str) -> dict[str, tuple[str, ...]]:
+    """The words of ``line`` that make sense in Harvard-Kyoto only and those that make sense in SLP1 only.
+
+    Beside IAST letters a plain word such as ``bodhi`` is IAST; only words that can hardly be IAST count there.
+    """
+    found: dict[str, list[str]] = {"hk": [], "slp1": []}
+    beside_iast = bool(_iast_words(line))
+    for word in dict.fromkeys(_ascii_words(line)):
+        if (scheme := _word_scheme(word)) and (not beside_iast or _is_ascii_scheme_word(word)):
+            found[scheme].append(word)
+    return {scheme: tuple(words) for scheme, words in found.items()}
+
+
 def ascii_readings(line: str) -> tuple[tuple[str, str], ...]:
     """Read a line of Harvard-Kyoto or SLP1 both ways: ``(scheme, IAST)`` pairs, the likelier scheme first.
 
@@ -151,45 +220,77 @@ def ascii_readings(line: str) -> tuple[tuple[str, str], ...]:
     if hk == slp1:
         return (("hk", hk),)
     pairs = (("hk", hk), ("slp1", slp1))
-    return pairs[::-1] if reading_flaws(line, "slp1") < reading_flaws(line, "hk") else pairs
+    evidence = scheme_evidence(line)
+    balance = len(evidence["slp1"]) - len(evidence["hk"]) or reading_flaws(line, "hk") - reading_flaws(line, "slp1")
+    return pairs[::-1] if balance > 0 else pairs
 
 
-def check_line(line: str, selected: str) -> tuple[list[str], tuple[tuple[str, str], ...]]:
-    """Return the words of ``line`` that do not fit ``selected``, and the readings that may be meant."""
+def check_line(line: str, selected: str) -> tuple[list[str], tuple[tuple[str, str], ...], bool]:
+    """Return the words of ``line`` that do not fit ``selected``, the readings that may be meant, and whether the line
+    mixes Harvard-Kyoto and SLP1, so that neither reading fits all of it."""
     if selected == "iast":
         words = [w for w in _ascii_words(line) if _is_ascii_scheme_word(w)]
-        return words, ascii_readings(line) if words else ()
+        if not words:
+            return [], (), False
+        hk, slp1 = scheme_evidence(line).values()
+        mixed = bool(hk and slp1)
+        return [*hk[:3], *slp1[:3], *words] if mixed else words, ascii_readings(line), mixed
     if selected not in ("hk", "slp1"):
-        return [], ()
+        return [], (), False
     words = _iast_words(line)
     if words:
-        return words, (("iast", convert_script(line, "iast", "iast").strip()),)
-    # HK read as SLP1 or the reverse: reported only if the line fails in this scheme and is clean in the other
-    words = [w for w in _ascii_words(line) if w[0].islower() and _has_inner_capital(w) and _word_flaws(w, selected)]
+        return words, (("iast", convert_script(line, "iast", "iast").strip()),), False
     other = "slp1" if selected == "hk" else "hk"
-    if words and not reading_flaws(line, other):
-        return words, ((other, _preview(line, other)),)
-    return [], ()
+    evidence = scheme_evidence(line)
+    if not evidence[other]:
+        return [], (), False
+    mixed = bool(evidence[selected])
+    return list(evidence[other]), ascii_readings(line) if mixed else ((other, _preview(line, other)),), mixed
 
 
-def _cut(text: str, size: int) -> str:
-    return text if len(text) <= size else text[: size - 1] + "…"
+def _unread(line: str, scheme: str) -> str:
+    """The letters of the words without IAST letters that ``scheme`` does not have, such as ``f`` in HK."""
+    left = (tok.value for w in _ascii_words(line) for tok in tokenize(w, scheme) if tok.kind == "other")
+    return " ".join(dict.fromkeys(left))[:15]
+
+
+def _cut(text: str, size: int, at: int = 0) -> str:
+    """At most ``size`` characters of ``text``, with the word at position ``at`` among them."""
+    if len(text) <= size:
+        return text
+    start = text.rfind(" ", 0, at) + 1
+    if at - start >= size // 2:
+        start = at  # inside one very long word
+    start = max(0, start - size // 4)
+    part = text[start : start + size - 2]
+    return ("…" if start else "") + part + ("…" if start + len(part) < len(text) else "")
+
+
+def _cut_alike(texts: Iterable[str], size: int) -> list[str]:
+    """Cut several readings of one line at the same place, so that the first word in which they differ is shown."""
+    texts = list(texts)
+    at = len(os.path.commonprefix(texts)) if len(texts) > 1 else 0
+    return [_cut(t, size, at) for t in texts]
 
 
 def conflicts_in_lines(lines: Iterable[tuple[int, str, str]]) -> list[SchemeConflict]:
     """Check ``(line number, text, selected scheme)`` triples whose protected spans are already blanked."""
     found = []
     for number, line, selected in lines:
-        words, readings = check_line(line, selected)
+        words, readings, mixed = check_line(line, selected)
         if words:
+            line = unicodedata.normalize("NFC", line).strip()
+            evidence = scheme_evidence(line) if mixed else {}
             found.append(
                 SchemeConflict(
                     number,
-                    _cut(line.strip(), _MAX_LINE),
+                    _cut(line, _MAX_LINE, line.find(words[0])),
                     tuple(_cut(w, _MAX_WORD) for w in dict.fromkeys(words))[:_MAX_TOKENS],
                     selected,
                     readings[0][0],
-                    tuple((scheme, _cut(text, _MAX_LINE)) for scheme, text in readings),
+                    tuple(zip((s for s, _ in readings), _cut_alike((t for _, t in readings), _MAX_LINE))),
+                    tuple((s, left) for s, _ in readings if s != "iast" and (left := _unread(line, s))),
+                    tuple((s, _cut(evidence[s][0], _MAX_WORD), _cut(_read_word(evidence[s][0], s), _MAX_WORD)) for s in evidence),
                 )
             )
     return found
@@ -199,6 +300,21 @@ def find_scheme_conflicts(text: str, selected: str) -> list[SchemeConflict]:
     """List the lines of ``text`` that seem to be written in another romanization than ``selected``."""
     lines = re.split(r"\r\n|\r|\n", _blank_protected_spans(text))
     return conflicts_in_lines((i, ln, selected) for i, ln in enumerate(lines, 1))
+
+
+def first_evidence(text: str) -> list[dict[str, object]]:
+    """Where ``text`` first has a word that makes sense in Harvard-Kyoto only, and where one that does in SLP1 only.
+
+    With both in it, the whole text can be converted in neither scheme.
+    """
+    found: dict[str, dict[str, object]] = {}
+    for number, line in enumerate(re.split(r"\r\n|\r|\n", _blank_protected_spans(text)), 1):
+        for scheme, words in scheme_evidence(line).items():
+            if words and scheme not in found:
+                found[scheme] = {"scheme": scheme, "line": number, "word": _cut(words[0], _MAX_WORD)}
+        if len(found) == 2:
+            break
+    return list(found.values())
 
 
 def has_iast_letters(text: str) -> bool:
@@ -216,19 +332,36 @@ def describe_conflicts(conflicts: list[SchemeConflict], *, shown: int = 3) -> st
 
     def where(c: SchemeConflict, lang: str) -> str:
         head = f"第 {c.line} 行" if lang == "zh" else f"line {c.line}:"
+        if c.mixed:
+            a, b = ((w, s.upper()) for s, w, _ in c.mixed)
+            if lang == "zh":
+                return f"{head}混有两种写法，{a[0]} 像 {a[1]}，{b[0]} 像 {b[1]}，请分成两行"
+            return f"{head} mixes two schemes, {a[0]} looks like {a[1]} and {b[0]} like {b[1]}, please separate them"
         if len(c.readings) < 2:
             return f"{head} {' '.join(c.tokens)}"
-        both = (f"{s.upper()} 读作 {_cut(t, _MAX_WORD)}" if lang == "zh" else f"{s.upper()} gives {_cut(t, _MAX_WORD)}"
-                for s, t in c.readings)
-        return f"{head} {_cut(c.text, _MAX_WORD)}，{'，'.join(both)}" if lang == "zh" else f"{head} {_cut(c.text, _MAX_WORD)}, {', '.join(both)}"
+        unread = dict(c.unread)
+        both = []
+        for (s, _), t in zip(c.readings, _cut_alike((t for _, t in c.readings), _MAX_WORD)):
+            left = unread.get(s, "")
+            if lang == "zh":
+                both.append(f"{s.upper()} 读作 {t}" + (f"（{s.upper()} 没有字母 {left}）" if left else ""))
+            else:
+                both.append(f"{s.upper()} gives {t}" + (f" ({s.upper()} has no {left})" if left else ""))
+        text = _cut(c.text, _MAX_WORD, c.text.find(c.tokens[0]))
+        return f"{head} {text}，{'，'.join(both)}" if lang == "zh" else f"{head} {text}, {', '.join(both)}"
 
+    conflicts = sorted(conflicts, key=lambda c: not c.mixed)  # the lines that no choice of scheme can mend come first
     where_zh = "；".join(where(c, "zh") for c in conflicts[:shown])
     where_en = "; ".join(where(c, "en") for c in conflicts[:shown])
     more = len(conflicts) - shown
     if more > 0:
         where_zh += f"；另有 {more} 行"
         where_en += f"; {more} more"
-    pairs = list(dict.fromkeys((c.selected, tuple(sorted(s for s, _ in c.readings))) for c in conflicts))
-    reading_zh = "，".join(f"按 {_NAMES[a]} 读，而写法像 {' 或 '.join(_NAMES[s] for s in b)}" for a, b in pairs)
-    reading_en = ", ".join(f"read as {_NAMES[a]} but looks like {' or '.join(_NAMES[s] for s in b)}" for a, b in pairs)
-    return f"提醒：输入方案可能选错，{reading_zh}（{where_zh}）。\nWarning: {reading_en} ({where_en})."
+    reading_zh, reading_en = [], []
+    if conflicts[0].mixed:
+        reading_zh.append("同一行里混有 Harvard-Kyoto (HK) 与 SLP1 两种写法")
+        reading_en.append("Harvard-Kyoto (HK) and SLP1 are mixed in one line")
+    for a, b in dict.fromkeys((c.selected, tuple(sorted(s for s, _ in c.readings))) for c in conflicts if not c.mixed):
+        reading_zh.append(f"按 {_NAMES[a]} 读，而写法像 {' 或 '.join(_NAMES[s] for s in b)}")
+        reading_en.append(f"read as {_NAMES[a]} but looks like {' or '.join(_NAMES[s] for s in b)}")
+    return f"提醒：输入方案可能选错，{'，'.join(reading_zh)}（{where_zh}）。\nWarning: {', '.join(reading_en)} ({where_en})."

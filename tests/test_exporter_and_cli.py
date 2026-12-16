@@ -116,6 +116,8 @@ class TestExporterWebAndCLI(unittest.TestCase):
                     self.assertEqual(find_collation_conflicts(f"[HK] {text}{tail}"), [])
         self.assertEqual([c.suggested for c in find_collation_conflicts("[HK] oM maRipadme hUM\n[IAST] oM maRipadme hUM")],
                          ["slp1", "slp1"])
+        (found,) = find_collation_conflicts("[HK] oM maRipadme hUM phaT")
+        self.assertEqual([w for _, w, _ in found.mixed], ["phaT", "maRipadme"])
         for text in ("The HUM syllable and the pH value", "See OpenXML, macOS and the README"):
             self.assertEqual(find_collation_conflicts(text), [], text)
 
@@ -279,12 +281,22 @@ class TestExporterWebAndCLI(unittest.TestCase):
                 ("oṃ maṇipadme hūṃ", "hk", [("iast", True)]),
                 ("oṃ maṇipadme hūṃ\noM maNipadme hUM", "hk", [("iast", False)]),
                 ("oM maRipadme hUM\nkSa jJa", "iast", [("slp1", False), ("hk", False)]),
+                ("oM maNipadme hUM oM maRipadme hUM", "iast", [("slp1", False), ("hk", False)]),
+                ("kSa suKa", "iast", [("hk", False), ("slp1", False)]),
+                ("oM maRipadme hUM phaT", "iast", [("slp1", False), ("hk", False)]),
+                ("oM maRipadme hUM phaT", "slp1", [("slp1", False), ("hk", False)]),
                 ("oM maRipadme hUM\nkSa jJa", "slp1", [("hk", False)]),
                 ("oM maRipadme hUM\nhUM", "hk", [("slp1", True)]),
                 ("oM maNipadme hUM", "hk", []),
             ):
                 data = ask("/api/translit", {"text": text, "source": source})
                 self.assertEqual([(s["scheme"], s["fits_all"]) for s in data["schemes"]], offers, (text, source))
+                # With words of both kinds the answer says where the first of each stands
+                self.assertEqual(len(data["mixed"]), 2 if offers and not any(f for _, f in offers) and "ṃ" not in text else 0)
+            far = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "phaT", "source": "iast"})
+            self.assertEqual([(m["scheme"], m["line"], m["word"]) for m in far["mixed"]], [("slp1", 1, "maRipadme"), ("hk", 31, "phaT")])
+            last = ask("/api/translit", {"text": "oM maRipadme hUM\n" * 30 + "maRi maNi", "source": "iast"})
+            self.assertEqual(last["conflicts"][0]["line"], 31)  # a mixed line comes first, however long the list
             meter = ask("/api/meter", {"text": "tArakA timiraM dIpo mAyAvazyAya budbudam |", "source_script": "iast"})
             self.assertIn("Harvard-Kyoto", meter["collation_warnings_zh"][0])
 

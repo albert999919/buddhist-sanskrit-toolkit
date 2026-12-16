@@ -664,16 +664,19 @@
 
   function checkLecture(text, mode) {
     const lines = text.split("\n");
-    const { hk, slp1, doubts, capitals, plain } = Check.checkLectureLines(text, mode, Docx);
+    const { mixed, hk, slp1, doubts, capitals, plain } = Check.checkLectureLines(text, mode, Docx);
     const bodyOf = (i) => lines[i].replace(/^\s*\[\w+\]\s*/, "");
     const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
+    if (mixed.length) return { level: "warn", text: quote(mixed.slice(0, 1)) + Check.describeMixedLine(lines[mixed[0]]), actions: [] };
     const twoWays = hk.map((i) => Check.asciiReadings(bodyOf(i)));
     const at = twoWays.findIndex(Boolean);
     if (at >= 0) {
-      // Lines that read alike in both, or lean the same way as the first one, are settled together; the rest come next.
+      // Lines whose words speak for the same scheme as the first one, or that read alike in both, are settled together;
+      // a line that does not tell is asked about by itself, with its own two readings.
       const r = twoWays[at];
-      const idx = hk.filter((_i, k) => !twoWays[k] || twoWays[k].order[0] === r.order[0]);
+      const leans = hk.map((i) => Check.lineLean(lines[i]));
+      const idx = hk.filter((_i, k) => k === at || leans[k] === "any" || (leans[k] && leans[k] === leans[at]));
       const actions = {
         hk: { label: `标上 [HK]：${r.hk}`, run: () => changeLines(idx, (ln) => Check.tagLine(ln, "HK")) },
         slp1: asSlp1(idx, r.slp1),

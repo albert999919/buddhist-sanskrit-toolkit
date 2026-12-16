@@ -49,14 +49,18 @@ for (const [t, want] of [
   [LIGHT_SLP1, ["slp1 amogha", "hk amoṅa"]],
   ["oM maNipadme hUM", ["hk maṇipadme", "slp1 maṅipadme"]],
   ["kSa", ["hk kṣa", "slp1 kśa"]],
-  ["prajYA", ["slp1 prajñā", "hk prajYā"]],
-  ["vErocana", ["slp1 vairocana", "hk vErocana"]],
-  ["kfta", ["slp1 kṛta", "hk kfta"]],
-  ["puruza", ["hk puruśa", "slp1 puruṣa"]],
+  ["prajYA", ["slp1 prajñā", "hk prajYā（没有字母 Y）"]],
+  ["vErocana", ["slp1 vairocana", "hk vErocana（没有字母 E）"]],
+  ["kfta", ["slp1 kṛta", "hk kfta（没有字母 f）"]],
+  ["puruza", ["slp1 puruṣa", "hk puruśa"]],
+  ["vAza", ["hk vāśa", "slp1 vāṣa"]],
   ["hUM", ["hk "]],
-  ["suKa", ["slp1 sukha", "hk suKa"]],
+  ["suKa", ["slp1 sukha", "hk suKa（没有字母 K）"]],
   ["budDa", ["slp1 buddha", "hk budḍa"]],
-  ["maRqala", ["slp1 maṇḍala", "hk maṛqala"]],
+  ["maRqala", ["slp1 maṇḍala", "hk maṛqala（没有字母 q）"]],
+  ["boDi", ["slp1 bodhi", "hk boḍi"]],
+  ["gate ".repeat(33) + "oM maRipadme hUM", ["slp1 maṇipadme", "hk maṛipadme"]],
+  ["kara".repeat(12) + "maRi", ["slp1 …rakaramaṇi", "hk …rakaramaṛi"]],
 ])
   for (const box of ["iast", "devanagari", "siddham"]) {
     if (box !== "iast" && !/[A-Z]/.test(t)) continue;
@@ -75,6 +79,43 @@ assert.strictEqual(action("oM maNipadme hUM", "slp1").source, "hk");
   assert.strictEqual(a.text, "oM maNipadme hUM\noṃ maṇipadme hūṃ");
   assert.strictEqual(I.convertForPage(a.text, "hk", {}).iast, "oṃ maṇipadme hūṃ\noṃ maṇipadme hūṃ");
 }
+// HK and SLP1 words in one line: both are named with their readings, and no button would change the line.
+const HK1 = "oM maNipadme hUM";
+const SL1 = "oM maRipadme hUM";
+for (const [t, a, b] of [[HK1 + " " + SL1, "maNipadme", "maRipadme"], ["kSa suKa", "kSa", "suKa"], [SL1 + " phaT", "phaT", "maRipadme"],
+  ["bodhi boDi", "bodhi", "boDi"], ["gate ".repeat(50) + SL1 + " gate".repeat(50) + " phaT", "phaT", "maRipadme"], [HK1 + "\n" + SL1 + " phaT\n" + HK1, "phaT", "maRipadme"]]) {
+  for (const s of t === "bodhi boDi" ? ["iast", "hk"] : ["iast", "hk", "slp1"]) {
+    const n = I.checkInput(t, s);
+    assert.ok(n.text.includes(`「${a}」像 HK`) && n.text.includes(`「${b}」像 SLP1`) && n.text.includes("分成两行"), s + " " + n.text);
+    assert.deepStrictEqual(n.actions, [], t + " / " + s);
+  }
+  for (const s of ["devanagari", "siddham"]) assert.deepStrictEqual(I.checkInput(t, s).actions.map((x) => x.source), ["iast"]);
+  for (const ln of [t, "[IAST] " + t, "[HK] " + t]) {
+    if (t.includes("\n")) continue;
+    assert.deepStrictEqual(I.checkLectureLines(ln, "iast", D), { mixed: [0], hk: [], slp1: [], doubts: [], capitals: [], plain: [] }, ln);
+    assert.ok(I.describeMixedLine(ln).includes(`「${a}」像 HK`));
+  }
+}
+// In different lines: each button changes the lines of one kind only, and both together leave plain IAST.
+{
+  const t = ["bodhi ||", HK1, "Namo buddhAya", "", SL1, "oṃ vajra", "oM hUM"].join("\r\n");
+  const n = I.checkInput(t, "iast");
+  assert.deepStrictEqual(n.actions.map((a) => a.label), ["把像 HK 的行改写成 IAST：maṇipadme", "把像 SLP1 的行改写成 IAST：maṇipadme"]);
+  assert.strictEqual(n.actions[0].text, ["bodhi ||", "oṃ maṇipadme hūṃ", "namo buddhāya", "", SL1, "oṃ vajra", "oM hUM"].join("\r\n"));
+  assert.strictEqual(n.actions[1].text, ["bodhi ||", HK1, "Namo buddhAya", "", "oṃ maṇipadme hūṃ", "oṃ vajra", "oM hUM"].join("\r\n"));
+  const one = I.checkInput("namo buddha\n" + SL1, "iast"); // the plain line needs no rewriting
+  assert.deepStrictEqual(one.actions.map((a) => a.text), ["namo buddha\noṃ maṇipadme hūṃ"]);
+}
+// The other scheme inside a line that also has IAST letters; plain words there are IAST and no evidence.
+assert.strictEqual(action("oṃ maRipadme hūṃ", "hk").text || action("oṃ maRipadme hūṃ", "hk").source, "slp1");
+assert.ok(I.checkInput("namo buddha bodhi hūṃ", "slp1").text.includes("已按 IAST 转写"));
+assert.ok(!I.checkInput("oṃ namo buddha maRipadme hūṃ", "iast").text.includes("buddha")); // "buddha" is IAST here
+assert.deepStrictEqual(I.schemeEvidence("oṃ namo buddha maNi maRipadme hūṃ"), { hk: ["maNi"], slp1: ["maRipadme"] });
+// No whole-text switch while another line has words of the scheme in use, though it reads alike in both.
+assert.strictEqual(action(SL1 + "\nbuddha", "hk").text, "oṃ maṇipadme hūṃ\nbuddha");
+assert.strictEqual(action("kfta", "hk").source, "slp1");
+assert.ok(I.checkInput("kfta", "hk").text.includes("HK 没有字母 f"));
+assert.deepStrictEqual(["oM maNipadme hUM", "[HK] oM maRi", "mama Sata", "oM hUM"].map(I.lineLean), ["hk", "slp1", "", "any"]);
 for (const t of ["The Heart Sutra, text of the edition", "OpenOffice", "iPhone", "iPad", "eBay", "workflow"]) assert.ok(!I.looksAscii(t), t);
 
 assert.ok(I.checkInput("हूं ā", "devanagari") && I.checkInput("\u{115AE}\u{115B3}\u{115BD}ṃ", "siddham"));

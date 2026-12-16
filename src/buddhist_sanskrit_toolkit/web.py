@@ -16,7 +16,7 @@ import webbrowser
 from .exporter import FONT_DEVA, export_docx, export_html, find_collation_conflicts
 from .linter import fix_iast, lint_iast
 from .meter import analyze_verse
-from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts, has_iast_letters
+from .scheme_check import SchemeConflict, describe_conflicts, find_scheme_conflicts, first_evidence, has_iast_letters
 from .terminology import audit_terminology, load_terminology
 from .translit import SUPPORTED_SCRIPTS, convert_script
 
@@ -322,6 +322,9 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
   .copy-btn + .copy-btn { margin-left: 0.35rem; }
   .copy-note { font-size: 0.84rem; color: var(--muted); margin-top: 0.35rem; }
   .ask-box { border-color: #F79009; background: #FFFAEB; }
+  .result-grid.stale .box:not(.ask-box) { opacity: 0.45; }
+  .copy-btn:disabled { cursor: not-allowed; }
+  .copy-note .mono-out { font-size: inherit; }
   .ask-box ul { margin: 0.4rem 0; padding-left: 1.3rem; }
 </style>
 </head>
@@ -470,6 +473,7 @@ namo bhagavate vajrasattvāya | oṃ vajrācārya mahāmudrāṃ maṇḍale dar
       <button class="action accent-btn" onclick="downloadExport('html')">导出离线讲义 (.html)</button>
       <button class="tab-btn" onclick="loadRuleTable()">查看内置唐宋译名规约总表</button>
     </div>
+    <div id="tm-export"></div>
     <div id="tm-results"></div>
   </section>
 </main>
@@ -536,7 +540,7 @@ function selectForManualCopy(btn, el) {
 }
 async function copyCardText(btn, targetId) {
   const el = document.getElementById(targetId);
-  if (!el) return;
+  if (!el || !resultIsCurrent()) return;
   try {
     await navigator.clipboard.writeText(el.textContent || '');
     flashButton(btn, '已复制');
@@ -583,23 +587,43 @@ function copyThroughEvent(plain, html) {
 }
 function copySiddhamForWord(btn) {
   const el = document.getElementById('out-sidd');
-  if (!el) return;
+  if (!el || !resultIsCurrent()) return;
   const txt = el.textContent || '';
   if (copyThroughEvent(txt, siddhamForWord(txt))) flashButton(btn, '已复制，可到 Word 里粘贴');
   else selectForManualCopy(btn, el);
 }
 const SCHEME_NAMES = {iast: 'IAST', hk: 'Harvard-Kyoto (HK)', slp1: 'SLP1'};
+const mono = text => `<span class="mono-out">${esc(text)}</span>`;
 function conflictList(conflicts, total) {
   const more = total > conflicts.length ? `<li>另有 ${total - conflicts.length} 行</li>` : '';
-  const reading = ([scheme, text]) => `<br>按 ${SCHEME_NAMES[scheme]} 读作 <span class="mono-out">${esc(text)}</span>`;
+  const reading = (c, [scheme, text]) => {
+    const left = c.unread.filter(u => u[0] === scheme).map(u => u[1]).join('');
+    return `<br>按 ${SCHEME_NAMES[scheme]} 读作 ${mono(text)}` + (left ? `（这种写法没有字母 ${esc(left)}，会原样留下）` : '');
+  };
+  const mixed = c => c.mixed.length ? '<br><b>这一行混有两种写法：</b>'
+    + c.mixed.map(([scheme, word, read]) => `${mono(word)} 像 ${SCHEME_NAMES[scheme]}，读 ${mono(read)}`).join('；') + '。请分成两行。' : '';
   return '<ul>' + conflicts.map(c =>
-    `<li>第 ${c.line} 行：<span class="mono-out">${esc(c.text)}</span>（${c.tokens.map(esc).join('、')}）`
-    + c.readings.filter(r => r[0] !== 'iast').map(reading).join('') + '</li>'
+    `<li>第 ${c.line} 行：${mono(c.text)}（${c.tokens.map(esc).join('、')}）`
+    + c.readings.filter(r => r[0] !== 'iast').map(r => reading(c, r)).join('') + mixed(c) + '</li>'
   ).join('') + more + '</ul>';
 }
-// An answer is valid only for the text and settings it was asked about. Every question therefore keeps a snapshot;
-// when the text has changed since, by whatever route, the old answer is dropped and the question is asked afresh.
+// An answer of the server belongs to the text and settings it was asked about. Every request therefore keeps a
+// snapshot, and its answer is shown only if nothing has changed since, by whatever route, and no later request of the
+// same kind has taken its place.
 const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const latest = {};
+function startTask(kind, state) {
+  const asked = state();
+  const id = latest[kind] = (latest[kind] || 0) + 1;
+  return {asked, isLatest: () => id === latest[kind], isCurrent: () => sameState(asked, state())};
+}
+/** True if the answer may be shown in `elId`. If the text has changed meanwhile, the hint is shown there instead. */
+function mayShow(task, elId, hint = '文字或设置已改动，这次的结果没有显示。请再点一次按钮。') {
+  if (!task.isLatest()) return false;
+  if (task.isCurrent()) return true;
+  document.getElementById(elId).innerHTML = `<div class="box">${hint}</div>`;
+  return false;
+}
 const trState = () => ({
   text: document.getElementById('tr-input').value,
   source: document.getElementById('tr-source').value,
@@ -617,14 +641,28 @@ function dropQuestion(id, hint) {
   const ask = document.getElementById(id);
   if (ask) ask.outerHTML = `<div class="box">${hint}</div>`;
 }
-const dropTranslitQuestion = () => dropQuestion('tr-ask', '原文或设置已改动，请再点「立即转换」。');
-const dropExportQuestion = () => dropQuestion('tm-ask', '文稿或设置已改动，请再点导出按钮。');
+const TR_CHANGED = '原文或设置已改动，请再点「立即转换」。';
+const tmChanged = fmt => `文稿或设置已改动，${fmt === 'docx' ? 'Word 文档' : '离线讲义'}没有导出。请再点导出按钮。`;
+const dropTranslitQuestion = () => dropQuestion('tr-ask', TR_CHANGED);
+const dropExportQuestion = () => dropQuestion('tm-ask', '文稿或设置已改动，没有导出。请再点导出按钮。');
+let trShown = null; // the text and settings that the results on page 1 belong to
+/** Results of a text that has been changed are greyed out and cannot be copied; they come back if it is put back. */
+function resultIsCurrent() {
+  if (!trShown) return true;
+  const current = sameState(trShown, trState());
+  const grid = document.getElementById('tr-results');
+  grid.classList.toggle('stale', !current);
+  document.getElementById('tr-stale').hidden = current;
+  grid.querySelectorAll('.copy-btn').forEach(b => { b.disabled = !current; });
+  return current;
+}
 function askAboutScheme(data, asked) {
   const picked = asked.source;
   const usable = data.schemes.filter(s => s.fits_all).map(s => s.scheme);
   const names = data.schemes.map(s => SCHEME_NAMES[s.scheme]).join(' 或 ');
+  const at = data.mixed.map(m => `第 ${m.line} 行的 ${mono(m.word)} 像 ${SCHEME_NAMES[m.scheme]}`).join('，');
   const note = usable.length < data.schemes.length
-    ? '这份文字里混有两种写法，整篇改选哪一种都会读错。请把它们分开，每次转写一种。'
+    ? `这份文字里混有两种写法${at && '：' + at}，整篇改选哪一种都会读错。请把它们分开，每次转写一种。`
     : usable.length > 1 ? '这两种写法里同一个字母读音不同，请照上面的读音选。' : '';
   document.getElementById('tr-results').innerHTML = `<div class="box ask-box" id="tr-ask">
     <b>请先核对输入源文字。</b>现在选的是 ${SCHEME_NAMES[picked]}，下面各行的写法像 ${names}：
@@ -655,40 +693,40 @@ async function postJSON(url, payload) {
   }
   return data;
 }
-let trRequest = 0;
 async function runTranslit(keep = null) {
-  const now = trState();
-  const request = ++trRequest;
+  const task = startTask('translit', trState);
+  const now = task.asked;
+  const mine = () => {
+    if (!task.isLatest()) return false;
+    trShown = null;
+    document.getElementById('tr-results').classList.remove('stale');
+    return mayShow(task, 'tr-results', TR_CHANGED);
+  };
   try {
     const data = await postJSON('/api/translit', {text: now.text, source: now.source, prepend_siddham_sign: now.sign});
-    if (request !== trRequest) return; // a later click has been answered or is on its way
-    if (data.conflict_total && !(keep && sameState(keep, now))) {
-      askAboutScheme(data, now);
-      if (!sameState(now, trState())) dropTranslitQuestion();
-      return;
-    }
+    if (!mine()) return;
+    if (data.conflict_total && !(keep && sameState(keep, now))) { askAboutScheme(data, now); return; }
     document.getElementById('tr-results').innerHTML = `
+      <div class="box ask-box" id="tr-stale" hidden>原文或设置已改动，下面还是改动前的结果，暂不能复制。请再点「立即转换」。</div>
       <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div><button type="button" class="copy-btn" onclick="copySiddhamForWord(this)">复制到 Word</button><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">只复制文字</button></div></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div><div class="copy-note">贴进 Word 之前，请先在本机安装 Noto Sans Siddham 字体。</div></div>
       <div class="box"><div class="box-head"><div class="box-label">天城体 (Devanāgarī)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-deva')">复制</button></div><div id="out-deva" class="deva-out">${esc(data.devanagari)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">标准 IAST</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-iast')">复制</button></div><div id="out-iast" class="mono-out">${esc(data.iast)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">Harvard-Kyoto (HK)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-hk')">复制</button></div><div id="out-hk" class="mono-out">${esc(data.hk)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">SLP1 (Cologne Lexicon)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-slp1')">复制</button></div><div id="out-slp1" class="mono-out">${esc(data.slp1)}</div></div>
     `;
-  } catch (e) { if (request === trRequest) renderError('tr-results', e.message); }
+    trShown = now;
+  } catch (e) { if (mine()) renderError('tr-results', e.message); }
 }
 async function runLint(applyFix) {
+  const task = startTask('lint', () => ({
+    text: document.getElementById('lt-input').value,
+    exempt_mantra_bija: document.getElementById('lt-bija').checked,
+    fix_sandhi: document.getElementById('lt-sandhi').checked,
+    lowercase_compounds: document.getElementById('lt-case').checked
+  }));
   try {
-    const text = document.getElementById('lt-input').value;
-    const exempt = document.getElementById('lt-bija').checked;
-    const fixSandhi = document.getElementById('lt-sandhi').checked;
-    const fixCase = document.getElementById('lt-case').checked;
-    const data = await postJSON('/api/lint', {
-      text,
-      exempt_mantra_bija: exempt,
-      apply_fix: applyFix,
-      fix_sandhi: fixSandhi,
-      lowercase_compounds: fixCase
-    });
+    const data = await postJSON('/api/lint', {...task.asked, apply_fix: applyFix});
+    if (!mayShow(task, 'lt-results')) return;
     let html = '';
     if (applyFix && data.fixed_text !== undefined) {
       html += `<div class="box" style="margin-bottom:0.9rem"><div class="box-label">修复后 IAST 文本</div><div class="mono-out">${esc(data.fixed_text)}</div></div>`;
@@ -712,14 +750,17 @@ async function runLint(applyFix) {
       html += `</tbody></table>`;
     }
     document.getElementById('lt-results').innerHTML = html;
-  } catch (e) { renderError('lt-results', e.message); }
+  } catch (e) { if (mayShow(task, 'lt-results')) renderError('lt-results', e.message); }
 }
 async function runMeter() {
+  const task = startTask('meter', () => ({
+    text: document.getElementById('mt-input').value,
+    source_script: document.getElementById('mt-script').value,
+    bhs_mode: document.getElementById('mt-bhs').checked
+  }));
   try {
-    const text = document.getElementById('mt-input').value;
-    const script = document.getElementById('mt-script').value;
-    const bhs = document.getElementById('mt-bhs').checked;
-    const data = await postJSON('/api/meter', {text, source_script: script, bhs_mode: bhs});
+    const data = await postJSON('/api/meter', task.asked);
+    if (!mayShow(task, 'mt-results')) return;
     const badgeCls = data.is_valid ? 'ok' : 'warning';
     let html = `<div class="box"><span class="badge ${badgeCls}">${data.is_valid ? '合律 VALID' : '待核 CHECK'}</span>
       <b>识别结果：</b>${esc(data.meter_name_zh)} (<code>${esc(data.meter_name)}</code>)</div>`;
@@ -743,12 +784,13 @@ async function runMeter() {
     }
     html += `</tbody></table>`;
     document.getElementById('mt-results').innerHTML = html;
-  } catch (e) { renderError('mt-results', e.message); }
+  } catch (e) { if (mayShow(task, 'mt-results')) renderError('mt-results', e.message); }
 }
 async function runTermAudit() {
+  const task = startTask('terms', () => ({text: document.getElementById('tm-input').value}));
   try {
-    const text = document.getElementById('tm-input').value;
-    const data = await postJSON('/api/term', {text});
+    const data = await postJSON('/api/term', task.asked);
+    if (!mayShow(task, 'tm-results')) return;
     let html = '';
     if (!data.matches.length) {
       html = `<div class="box"><span class="badge ok">PASS</span>译稿契合内置唐宋译名规约，未见待核查词条。</div>`;
@@ -770,12 +812,14 @@ async function runTermAudit() {
       html += `</tbody></table>`;
     }
     document.getElementById('tm-results').innerHTML = html;
-  } catch (e) { renderError('tm-results', e.message); }
+  } catch (e) { if (mayShow(task, 'tm-results')) renderError('tm-results', e.message); }
 }
 async function loadRuleTable() {
+  const task = startTask('terms', () => null); // shown in the same place as the audit; does not depend on the text
   try {
     const res = await fetch('/api/rules');
     const data = await res.json();
+    if (!mayShow(task, 'tm-results')) return;
     let html = `<table><thead><tr><th>编号 / 层级</th><th>梵文原语 (IAST)</th><th>推荐定名</th><th>排查词</th><th>大正藏书证与说明</th></tr></thead><tbody>`;
     for (const r of data.rules) {
       html += `<tr>
@@ -788,32 +832,30 @@ async function loadRuleTable() {
     }
     html += `</tbody></table>`;
     document.getElementById('tm-results').innerHTML = html;
-  } catch (e) { renderError('tm-results', e.message); }
+  } catch (e) { if (mayShow(task, 'tm-results')) renderError('tm-results', e.message); }
 }
-let tmRequest = 0;
+// Word and HTML are separate tasks, both may be under way for the same text. A file made from a text that has been
+// changed in the meantime is not saved, so that an old draft never arrives after a new one.
 async function downloadExport(fmt, keep = null) {
-  const now = tmState(fmt);
-  const request = ++tmRequest;
+  const task = startTask('export-' + fmt, () => tmState(fmt));
+  const now = task.asked;
+  const area = document.getElementById('tm-export');
+  area.innerHTML = '';
   try {
     if (!(keep && sameState(keep, now))) {
       const chk = await postJSON('/api/export-check', {text: now.text});
-      if (request !== tmRequest) return;
+      if (!mayShow(task, 'tm-export', tmChanged(fmt))) return;
       if (chk.conflict_total) {
-        document.getElementById('tm-results').innerHTML = `<div class="box ask-box" id="tm-ask">
+        area.innerHTML = `<div class="box ask-box" id="tm-ask">
           <b>导出之前请核对这几行的写法。</b>HK 写法的行要在行首加 <code>[HK]</code>，IAST 写法的行用 <code>[IAST]</code>；SLP1 写法的行请先在第 1 页转成 IAST 再贴来：
           ${conflictList(chk.conflicts, chk.conflict_total)}
           <button type="button" class="action accent-btn" id="tm-anyway">不改，照现在的文稿导出</button></div>`;
         document.getElementById('tm-anyway').onclick = () => {
-          if (!sameState(now, tmState(fmt))) { dropExportQuestion(); return; }
-          document.getElementById('tm-results').innerHTML = '';
-          downloadExport(fmt, now);
+          if (sameState(now, tmState(fmt))) downloadExport(fmt, now); else dropExportQuestion();
         };
-        if (!sameState(now, tmState(fmt))) dropExportQuestion();
         return;
       }
     }
-    const old = document.getElementById('tm-ask');
-    if (old) old.remove();
     const payload = {
       text: now.text,
       title: now.title || '梵汉佛典对勘译稿',
@@ -832,6 +874,7 @@ async function downloadExport(fmt, keep = null) {
       throw new Error(err.error || ('HTTP ' + res.status));
     }
     const blob = await res.blob();
+    if (!mayShow(task, 'tm-export', tmChanged(fmt))) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -840,10 +883,10 @@ async function downloadExport(fmt, keep = null) {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-  } catch (e) { renderError('tm-results', e.message); }
+  } catch (e) { if (mayShow(task, 'tm-export', tmChanged(fmt))) renderError('tm-export', e.message); }
 }
 for (const [ids, drop] of [
-  [['tr-input', 'tr-source', 'tr-sign'], dropTranslitQuestion],
+  [['tr-input', 'tr-source', 'tr-sign'], () => { dropTranslitQuestion(); resultIsCurrent(); }],
   [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestion]
 ]) {
   for (const id of ids) for (const type of ['input', 'change']) document.getElementById(id).addEventListener(type, drop);
@@ -880,21 +923,22 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _conflict_fields(conflicts: list[SchemeConflict]) -> dict[str, object]:
-        return {"conflicts": [asdict(c) for c in conflicts[:MAX_SHOWN_CONFLICTS]], "conflict_total": len(conflicts)}
+        shown = sorted(conflicts, key=lambda c: not c.mixed)[:MAX_SHOWN_CONFLICTS]  # lines that mix HK and SLP1 first
+        return {"conflicts": [asdict(c) for c in shown], "conflict_total": len(conflicts)}
 
     @staticmethod
     def _schemes_to_offer(text: str, conflicts: list[SchemeConflict]) -> list[dict[str, object]]:
         """Schemes the reported lines may be written in, most often the likelier one first.
 
-        ``fits_all`` is false where changing the scheme for the whole text would only move the error to other lines.
-        HK and SLP1 are offered together as long as one of them suits every line: the reader decides by the sound.
+        ``fits_all`` is false where changing the scheme for the whole text would only move the error to other words.
+        HK and SLP1 are offered together, unless the text has words that fit only the one and words that fit only the
+        other: the reader decides by the sound.
         """
         likelier = Counter(c.suggested for c in conflicts)
         named = dict.fromkeys(scheme for c in conflicts for scheme, _ in c.readings)
-        suits = {scheme: not find_scheme_conflicts(text, scheme) for scheme in named}
-        keyboard = not has_iast_letters(text) and any(suits.get(scheme) for scheme in ("hk", "slp1"))
+        keyboard = not has_iast_letters(text) and len(first_evidence(text)) < 2
         return [
-            {"scheme": scheme, "fits_all": suits[scheme] if scheme == "iast" else keyboard}
+            {"scheme": scheme, "fits_all": keyboard if scheme != "iast" else not find_scheme_conflicts(text, "iast")}
             for scheme in sorted(named, key=lambda s: -likelier[s])
         ]
 
@@ -1000,6 +1044,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 conflicts = find_scheme_conflicts(text, source)
                 result |= self._conflict_fields(conflicts)
                 result["schemes"] = self._schemes_to_offer(text, conflicts)
+                places = first_evidence(text) if conflicts else []
+                result["mixed"] = places if len(places) == 2 else []
                 self._send_json(result)
                 return
 

@@ -2,7 +2,9 @@ import unittest
 
 from pathlib import Path
 
-from buddhist_sanskrit_toolkit.scheme_check import ascii_readings, describe_conflicts, find_scheme_conflicts
+from buddhist_sanskrit_toolkit.scheme_check import (
+    ascii_readings, describe_conflicts, find_scheme_conflicts, first_evidence, scheme_evidence,
+)
 from buddhist_sanskrit_toolkit.translit import convert_script
 
 IAST = "oṃ amogha vairocana mahāmudrā maṇipadma jvala pravarttaya hūṃ ||"
@@ -73,9 +75,66 @@ class TestSchemeCheck(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(len(find_scheme_conflicts(text, "iast")), 1)
         names = ("McDonald DevOps OpenXML OpenAI macOS LaTeX GitHub JavaScript iPhone iPad eBay workflow VajraRatna guhyaSamaja "
-                 "vajraDhara bodhiSattva OM MANI PADME HUM")
+                 "OM MANI PADME HUM")
         for scheme in ("iast", "slp1"):
             self.assertEqual(find_scheme_conflicts(names, scheme), [])
+        self.assertEqual(find_scheme_conflicts("vajraDhara bodhiSattva", "iast"), [])
+        self.assertEqual(find_scheme_conflicts("vajraDhara bodhiSattva", "slp1")[0].suggested, "hk")  # vajradhhara there
+
+    def test_two_schemes_in_one_line(self) -> None:
+        hk, slp1 = "oM maNipadme hUM", "oM maRipadme hUM"
+        for text, words in (
+            (f"{hk} {slp1}", ("maNipadme", "maRipadme")), ("kSa suKa", ("kSa", "suKa")), (f"{slp1} phaT", ("phaT", "maRipadme")),
+            ("prajJA prajYA", ("prajJA", "prajYA")), ("zUnyatA SUnyatA", ("zUnyatA", "SUnyatA")), ("bodhi boDi", ("bodhi", "boDi")),
+            ("kRtvA kftvA", ("kRtvA", "kftvA")), (f"{slp1} || {hk} ||", ("maNipadme", "maRipadme")),
+            ("gate " * 60 + slp1 + " gate" * 60 + " " + hk, ("maNipadme", "maRipadme")),
+        ):
+            for selected in ("iast", "hk", "slp1"):
+                with self.subTest(text=text[:60], selected=selected):
+                    (found,) = find_scheme_conflicts(text, selected)
+                    self.assertEqual([(s, w) for s, w, _ in found.mixed], list(zip(("hk", "slp1"), words)))
+                    self.assertEqual(sorted(s for s, _ in found.readings), ["hk", "slp1"])
+                    for lang, hint in zip(describe_conflicts([found]).splitlines(), ("请分成两行", "please separate them")):
+                        self.assertTrue(hint in lang and words[0] in lang and words[1] in lang, lang)
+        # One scheme only, or words that do not tell: no mixture
+        for text in (hk, slp1, "oM hUM", "mama Sata", "Sarva Siva Svara", "oM vajrapuSpe hUM"):
+            evidence = scheme_evidence(text)
+            self.assertFalse(evidence["hk"] and evidence["slp1"], (text, evidence))
+        self.assertEqual(scheme_evidence("oṃ namo buddha maNi maRipadme hūṃ"), {"hk": ("maNi",), "slp1": ("maRipadme",)})
+        self.assertEqual(find_scheme_conflicts("oṃ namo buddha maRipadme hūṃ", "iast")[0].mixed, ())  # "buddha" is IAST here
+        # English around a mantra is no evidence
+        for text in ("Sarva Svara Sanskrit", "The This Thus There method path romanized Romanized recognized BUT ADVISED"):
+            self.assertEqual(scheme_evidence(text), {"hk": (), "slp1": ()})
+        # Words of mantras tell the schemes apart one by one
+        words = ("maṇi phaṭ kṣaḥ khaṃ śāntiṃ puṣṭiṃ matha kathaṃ bhagavān bodhi buddha buddhāya sukha duḥkha prajñā śūnyatā uṣṇīṣa jñāna kṛtvā "
+                 "amogha vairocana tathāgata ākarṣaya āveśa samādhi maṇḍala guṇa puruṣa svabhāvaśuddhaḥ akṣobhya ghaṇṭe śāriputra")
+        for word in words.split():
+            for scheme in ("hk", "slp1"):
+                text = convert_script(word, "iast", scheme)
+                with self.subTest(text=text, scheme=scheme):
+                    self.assertEqual(scheme_evidence(text)[scheme], (text,))
+        self.assertEqual([(p["scheme"], p["line"], p["word"]) for p in first_evidence(f"gate\n{slp1}\n{slp1}\n{hk}")],
+                         [("slp1", 2, "maRipadme"), ("hk", 4, "maNipadme")])
+
+    def test_letters_that_a_scheme_does_not_have(self) -> None:
+        (found,) = find_scheme_conflicts("kfta", "iast")
+        self.assertEqual((found.readings, found.unread), ((("slp1", "kṛta"), ("hk", "kfta")), (("hk", "f"),)))
+        zh, en = describe_conflicts([found]).splitlines()
+        self.assertIn("HK 没有字母 f", zh)
+        self.assertIn("HK has no f", en)
+        self.assertEqual([c.suggested for c in find_scheme_conflicts("kfta", "hk")], ["slp1"])
+        self.assertEqual(find_scheme_conflicts("kfta", "slp1"), [])
+
+    def test_previews_show_where_the_readings_differ(self) -> None:
+        for before, after in ((33, 0), (33, 90), (300, 300), (0, 90)):
+            (found,) = find_scheme_conflicts("gate " * before + "oM maRipadme hUM" + " gate" * after, "iast")
+            readings = dict(found.readings)
+            for text in (readings["slp1"], describe_conflicts([found])):
+                self.assertIn("maṇipadme", text)
+            for text in (readings["hk"], describe_conflicts([found])):
+                self.assertIn("maṛipadme", text)
+            self.assertIn("maRipadme", found.text)
+            self.assertLessEqual(max(map(len, (found.text, *readings.values()))), 160)
 
     def test_long_words_and_lines_are_cut(self) -> None:
         (found,) = find_scheme_conflicts("hūṃ" * 1200, "hk")

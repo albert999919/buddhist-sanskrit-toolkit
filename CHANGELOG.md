@@ -4,8 +4,12 @@
 
 ### Fixed
 - **SLP1 taken for Harvard-Kyoto (`scheme_check.py`, standalone page)**: `oM maRipadme hUM` was offered as HK only, which gives the wrong `maṛipadme`. Where the two readings differ, both are now shown in IAST, the likelier one first, and nothing is changed until one is chosen. Text read as HK that only makes sense as SLP1, or the reverse, is reported too.
+- **HK and SLP1 mixed in one text (`scheme_check.py`, standalone page)**: Words are now judged one by one, by the sounds that Sanskrit allows and a short list of frequent words. If some fit HK only and others SLP1 only (`oM maNipadme hUM oM maRipadme hUM`, `kSa suKa`, `oM maRipadme hUM phaT`), the two words are named and there is no button that would convert the whole text, or a whole mixed line, in one scheme. On page 1 of the standalone page, HK lines and SLP1 lines are rewritten by separate buttons. A lecture line that does not tell is asked about by itself.
+- **Previews (`scheme_check.py`, standalone page)**: Long lines and words are cut where the two readings differ, so that both remain distinguishable. Letters that a scheme does not have (`f` of `kfta` in HK) are named, and `kfta` is reported when read as HK.
 - **Missed warnings**: Words with a capital inside, in HK (`kSa`, `phaT`, `maNipadme`) or SLP1 (`suKa`, `maRqala`), and untagged mantras without a closing double bar are now reported. Names such as `McDonald`, `OpenXML` and `macOS` are not.
-- **Workbench confirmations (`web.py`)**: A question is tied to the text and settings it was asked about. When either changes, the question is withdrawn and its old buttons do nothing; a late answer of the server no longer replaces a newer result; after changing the scheme the text is checked again. Text that mixes schemes gets no button that would convert all of it in one scheme.
+- **Workbench confirmations (`web.py`)**: A question is tied to the text and settings it was asked about. When either changes, the question is withdrawn and its old buttons do nothing; after changing the scheme the text is checked again.
+- **Late answers in the workbench (`web.py`)**: On every page an answer of the server is shown only if the text and settings are still the ones it was asked about. Results of a text that has been edited are greyed out and cannot be copied. An export is not saved if the draft was edited while it was being checked or written, and of two exports in the same format only the later one is. Questions and errors of the export no longer replace the audit table.
+- **Sentence capitals (standalone page)**: Rewriting a line in IAST no longer turns `Namo` into `ṇamo` or `ṅamo`.
 - **Taishō citations (`translit.py`, standalone page)**: CBETA line heads, fascicle numbers and line ranges (`T08n0251_p0848c21`, `T18n0861_001`, `T39p0626a11-12`) are protected as a whole.
 - **Word export (`exporter.py`)**: The `.docx` no longer opens in the compatibility mode of Word 2007.
 - **Source package (`MANIFEST.in`)**: `.gitignore` is included, so the tests pass in an unpacked source package. CI now checks this.
@@ -14,7 +18,7 @@
 - **Choice of Devanāgarī font for Word**: `bst export --deva-font NAME`, the `devanagari_font` argument of `export_docx`, and a menu in the workbench, which starts with Nirmala UI. The default of the command and of the function stays Noto Serif Devanagari.
 - **Browser test of the workbench (`standalone/tests/run_workbench.py`)**, run by CI in Chrome on Windows.
 
-The standalone page is edition 第二版三修 and contains the SLP1 and citation fixes and the added SLP1 words; it was not affected by the others.
+The standalone page is edition 第二版三修 and contains the changes marked with its name, the citation fix and the added SLP1 words; it was not affected by the others.
 
 ## [0.1.4] - 2026-12-16
 
