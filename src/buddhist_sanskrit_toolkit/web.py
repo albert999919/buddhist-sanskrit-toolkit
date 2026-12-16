@@ -322,7 +322,8 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
   .copy-btn + .copy-btn { margin-left: 0.35rem; }
   .copy-note { font-size: 0.84rem; color: var(--muted); margin-top: 0.35rem; }
   .ask-box { border-color: #F79009; background: #FFFAEB; }
-  .result-grid.stale .box:not(.ask-box) { opacity: 0.45; }
+  .stale > :not(.stale-note) { opacity: 0.45; }
+  .stale-note { margin-bottom: 0.75rem; }
   .copy-btn:disabled { cursor: not-allowed; }
   .copy-note .mono-out { font-size: inherit; }
   .ask-box ul { margin: 0.4rem 0; padding-left: 1.3rem; }
@@ -483,7 +484,7 @@ function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 function renderError(elId, msg) {
-  document.getElementById(elId).innerHTML = `<div class="box err-box"><b>请求错误：</b>${esc(msg)}</div>`;
+  put(elId, `<div class="box err-box"><b>请求错误：</b>${esc(msg)}</div>`);
 }
 function switchTab(name, btn) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
@@ -540,7 +541,7 @@ function selectForManualCopy(btn, el) {
 }
 async function copyCardText(btn, targetId) {
   const el = document.getElementById(targetId);
-  if (!el || !resultIsCurrent()) return;
+  if (!el || !isFresh('tr-results')) return;
   try {
     await navigator.clipboard.writeText(el.textContent || '');
     flashButton(btn, '已复制');
@@ -587,7 +588,7 @@ function copyThroughEvent(plain, html) {
 }
 function copySiddhamForWord(btn) {
   const el = document.getElementById('out-sidd');
-  if (!el || !resultIsCurrent()) return;
+  if (!el || !isFresh('tr-results')) return;
   const txt = el.textContent || '';
   if (copyThroughEvent(txt, siddhamForWord(txt))) flashButton(btn, '已复制，可到 Word 里粘贴');
   else selectForManualCopy(btn, el);
@@ -621,8 +622,25 @@ function startTask(kind, state) {
 function mayShow(task, elId, hint = '文字或设置已改动，这次的结果没有显示。请再点一次按钮。') {
   if (!task.isLatest()) return false;
   if (task.isCurrent()) return true;
-  document.getElementById(elId).innerHTML = `<div class="box">${hint}</div>`;
+  put(elId, `<div class="box">${hint}</div>`);
   return false;
+}
+// The results on the screen are tied to their task as well. If the text is changed afterwards they are greyed out and
+// cannot be copied; they come back if it is put back.
+const shown = {};
+const STALE = '文字或设置已改动，下面还是改动前的结果。请再点一次按钮。';
+function put(elId, html, task = null, note = STALE) {
+  document.getElementById(elId).innerHTML = (task ? `<div class="box ask-box stale-note" hidden>${note}</div>` : '') + html;
+  shown[elId] = task;
+  isFresh(elId);
+}
+function isFresh(elId) {
+  const el = document.getElementById(elId);
+  const fresh = !shown[elId] || shown[elId].isCurrent();
+  el.classList.toggle('stale', !fresh);
+  el.querySelectorAll('.stale-note').forEach(n => { n.hidden = fresh; });
+  el.querySelectorAll('.copy-btn').forEach(b => { b.disabled = !fresh; });
+  return fresh;
 }
 const trState = () => ({
   text: document.getElementById('tr-input').value,
@@ -645,31 +663,20 @@ const TR_CHANGED = '原文或设置已改动，请再点「立即转换」。';
 const tmChanged = fmt => `文稿或设置已改动，${fmt === 'docx' ? 'Word 文档' : '离线讲义'}没有导出。请再点导出按钮。`;
 const dropTranslitQuestion = () => dropQuestion('tr-ask', TR_CHANGED);
 const dropExportQuestion = () => dropQuestion('tm-ask', '文稿或设置已改动，没有导出。请再点导出按钮。');
-let trShown = null; // the text and settings that the results on page 1 belong to
-/** Results of a text that has been changed are greyed out and cannot be copied; they come back if it is put back. */
-function resultIsCurrent() {
-  if (!trShown) return true;
-  const current = sameState(trShown, trState());
-  const grid = document.getElementById('tr-results');
-  grid.classList.toggle('stale', !current);
-  document.getElementById('tr-stale').hidden = current;
-  grid.querySelectorAll('.copy-btn').forEach(b => { b.disabled = !current; });
-  return current;
-}
 function askAboutScheme(data, asked) {
   const picked = asked.source;
   const usable = data.schemes.filter(s => s.fits_all).map(s => s.scheme);
   const names = data.schemes.map(s => SCHEME_NAMES[s.scheme]).join(' 或 ');
   const at = data.mixed.map(m => `第 ${m.line} 行的 ${mono(m.word)} 像 ${SCHEME_NAMES[m.scheme]}`).join('，');
   const note = usable.length < data.schemes.length
-    ? `这份文字里混有两种写法${at && '：' + at}，整篇改选哪一种都会读错。请把它们分开，每次转写一种。`
+    ? `这份文字里混有两种写法${at && '：' + at}，整篇改选哪一种都会读错。请把它们分开，每次转写一种。若确是同一种写法，请在上面的「输入源文字」里直接选定，再点「维持」。`
     : usable.length > 1 ? '这两种写法里同一个字母读音不同，请照上面的读音选。' : '';
-  document.getElementById('tr-results').innerHTML = `<div class="box ask-box" id="tr-ask">
+  put('tr-results', `<div class="box ask-box" id="tr-ask">
     <b>请先核对输入源文字。</b>现在选的是 ${SCHEME_NAMES[picked]}，下面各行的写法像 ${names}：
     ${conflictList(data.conflicts, data.conflict_total)}
     ${usable.map(s => `<button type="button" class="action" data-use="${s}">全文按 ${SCHEME_NAMES[s]} 转写</button>`).join(' ')}
     <button type="button" class="action accent-btn" id="tr-keep">维持 ${SCHEME_NAMES[picked]}，照样转写</button>
-    <div class="copy-note">${note}</div></div>`;
+    <div class="copy-note">${note}</div></div>`);
   document.querySelectorAll('#tr-ask [data-use]').forEach(btn => {
     btn.onclick = () => {
       if (!sameState(asked, trState())) { dropTranslitQuestion(); return; }
@@ -696,26 +703,18 @@ async function postJSON(url, payload) {
 async function runTranslit(keep = null) {
   const task = startTask('translit', trState);
   const now = task.asked;
-  const mine = () => {
-    if (!task.isLatest()) return false;
-    trShown = null;
-    document.getElementById('tr-results').classList.remove('stale');
-    return mayShow(task, 'tr-results', TR_CHANGED);
-  };
   try {
     const data = await postJSON('/api/translit', {text: now.text, source: now.source, prepend_siddham_sign: now.sign});
-    if (!mine()) return;
+    if (!mayShow(task, 'tr-results', TR_CHANGED)) return;
     if (data.conflict_total && !(keep && sameState(keep, now))) { askAboutScheme(data, now); return; }
-    document.getElementById('tr-results').innerHTML = `
-      <div class="box ask-box" id="tr-stale" hidden>原文或设置已改动，下面还是改动前的结果，暂不能复制。请再点「立即转换」。</div>
+    put('tr-results', `
       <div class="box"><div class="box-head"><div class="box-label">Unicode 悉昙体 (Siddham U+11580)</div><div><button type="button" class="copy-btn" onclick="copySiddhamForWord(this)">复制到 Word</button><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-sidd')">只复制文字</button></div></div><div id="out-sidd" class="siddham-out">${esc(data.siddham)}</div><div class="copy-note">贴进 Word 之前，请先在本机安装 Noto Sans Siddham 字体。</div></div>
       <div class="box"><div class="box-head"><div class="box-label">天城体 (Devanāgarī)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-deva')">复制</button></div><div id="out-deva" class="deva-out">${esc(data.devanagari)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">标准 IAST</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-iast')">复制</button></div><div id="out-iast" class="mono-out">${esc(data.iast)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">Harvard-Kyoto (HK)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-hk')">复制</button></div><div id="out-hk" class="mono-out">${esc(data.hk)}</div></div>
       <div class="box"><div class="box-head"><div class="box-label">SLP1 (Cologne Lexicon)</div><button type="button" class="copy-btn" onclick="copyCardText(this, 'out-slp1')">复制</button></div><div id="out-slp1" class="mono-out">${esc(data.slp1)}</div></div>
-    `;
-    trShown = now;
-  } catch (e) { if (mine()) renderError('tr-results', e.message); }
+    `, task, '原文或设置已改动，下面还是改动前的结果，暂不能复制。请再点「立即转换」。');
+  } catch (e) { if (mayShow(task, 'tr-results', TR_CHANGED)) renderError('tr-results', e.message); }
 }
 async function runLint(applyFix) {
   const task = startTask('lint', () => ({
@@ -749,7 +748,7 @@ async function runLint(applyFix) {
       }
       html += `</tbody></table>`;
     }
-    document.getElementById('lt-results').innerHTML = html;
+    put('lt-results', html, task);
   } catch (e) { if (mayShow(task, 'lt-results')) renderError('lt-results', e.message); }
 }
 async function runMeter() {
@@ -783,7 +782,7 @@ async function runMeter() {
       </tr>`;
     }
     html += `</tbody></table>`;
-    document.getElementById('mt-results').innerHTML = html;
+    put('mt-results', html, task);
   } catch (e) { if (mayShow(task, 'mt-results')) renderError('mt-results', e.message); }
 }
 async function runTermAudit() {
@@ -811,7 +810,7 @@ async function runTermAudit() {
       }
       html += `</tbody></table>`;
     }
-    document.getElementById('tm-results').innerHTML = html;
+    put('tm-results', html, task);
   } catch (e) { if (mayShow(task, 'tm-results')) renderError('tm-results', e.message); }
 }
 async function loadRuleTable() {
@@ -831,7 +830,7 @@ async function loadRuleTable() {
       </tr>`;
     }
     html += `</tbody></table>`;
-    document.getElementById('tm-results').innerHTML = html;
+    put('tm-results', html, task);
   } catch (e) { if (mayShow(task, 'tm-results')) renderError('tm-results', e.message); }
 }
 // Word and HTML are separate tasks, both may be under way for the same text. A file made from a text that has been
@@ -886,7 +885,10 @@ async function downloadExport(fmt, keep = null) {
   } catch (e) { if (mayShow(task, 'tm-export', tmChanged(fmt))) renderError('tm-export', e.message); }
 }
 for (const [ids, drop] of [
-  [['tr-input', 'tr-source', 'tr-sign'], () => { dropTranslitQuestion(); resultIsCurrent(); }],
+  [['tr-input', 'tr-source', 'tr-sign'], () => { dropTranslitQuestion(); isFresh('tr-results'); }],
+  [['lt-input', 'lt-bija', 'lt-sandhi', 'lt-case'], () => isFresh('lt-results')],
+  [['mt-input', 'mt-script', 'mt-bhs'], () => isFresh('mt-results')],
+  [['tm-input'], () => isFresh('tm-results')],
   [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestion]
 ]) {
   for (const id of ids) for (const type of ['input', 'change']) document.getElementById(id).addEventListener(type, drop);

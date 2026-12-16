@@ -102,6 +102,20 @@ await guard("slips", async () => {
       ok(`同一行混写 HK 与 SLP1，${scheme} 档：指出两个词，没有按钮`, (await b.ev(labels)) === "" && said.includes(`「${hk}」像 HK`)
         && said.includes(`「${slp1}」像 SLP1`) && said.includes("分成两行"), said);
     }
+  // A rare word may be misjudged: guDa is guḍa, not gudha. Choosing the scheme by hand still works, and so does line by line.
+  const sugar = "guDa ||\noM maNipadme hUM\nnamo buddhAya phaT";
+  await b.choose("#tr-source", "hk");
+  await b.retype("#tr-input", sugar + " guDa");
+  ok("误判的词不碍转写：选 HK 即照 HK 读", (await b.txt("#out-iast")) === "guḍa ||\noṃ maṇipadme hūṃ\nnamo buddhāya phaṭ guḍa"
+    && /若确是 HK 写法，不必理会/.test(await b.txt("#tr-notice")), await b.txt("#tr-notice"));
+  await b.choose("#tr-source", "iast");
+  ok("IAST 档下说明可以直接选定", /请在「输入方式」里直接选定/.test(await b.txt("#tr-notice")), await b.txt("#tr-notice"));
+  await b.retype("#tr-input", sugar);
+  await b.click("#tr-notice button");
+  ok("先改写像 HK 的行", (await b.val("#tr-input")) === "guDa ||\noṃ maṇipadme hūṃ\nnamo buddhāya phaṭ", await b.val("#tr-input"));
+  ok("余下误判的一行仍是两读并列", /gudha.*guḍa/.test(await b.ev(labels)), await b.ev(labels));
+  await b.click("#tr-notice button:nth-of-type(2)");
+  ok("照读音选 HK，全文读对", (await b.txt("#out-iast")) === "guḍa ||\noṃ maṇipadme hūṃ\nnamo buddhāya phaṭ", await b.txt("#out-iast"));
   // In different lines: each kind of line is rewritten by its own button, and the result is right
   await b.choose("#tr-source", "iast");
   await b.retype("#tr-input", "oM maNipadme hUM\noM maRipadme hUM\nkSa phaT");
@@ -362,7 +376,26 @@ await guard("append", async () => {
     const said = await b.txt("#doc-check");
     ok(`讲义同一行混写（${t}）：指出两个词，没有按钮`, (await buttons()) === "" && said.includes(`「${hk}」像 HK`) && said.includes(`「${slp1}」像 SLP1`), said);
     ok("讲义原文没有被改动", (await b.val("#doc-input")) === t, await b.val("#doc-input"));
+    const body = await exported("exportLectureDocx");
+    if (t.startsWith("[HK]")) ok("[HK] 行照样导出时，全行照标签按 HK 读", body.includes("oṃ maṛipadme hūṃ phaṭ"), body);
+    else ok("未标记的混写行照样导出时，仍是原来的文字", body.includes(t) && !/[āūṃṇṛṅḥ\u0900-\u097F\u{11580}-\u{115FF}]/u.test(body), body);
   }
+  // Such a line does not stand in the way of the others, and a word written in IAST settles it
+  await b.retype("#doc-input", "[HK] kRSNa guDa ||\n\noM maNipadme hUM ||\n\n[HK] namaH ||");
+  ok("混写提示与其余各行的按钮并列", /「kRSNa」像 HK.*「guDa」像 SLP1.*不必理会.*其余各行/.test(await b.txt("#doc-check")) && /标上 \[HK\]/.test(await buttons()), await b.txt("#doc-check"));
+  await b.click("#doc-check button");
+  ok("其余各行照样一键标注，混写行不动", (await b.val("#doc-input")) === "[HK] kRSNa guDa ||\n\n[HK] oM maNipadme hUM ||\n\n[HK] namaH ||", await b.val("#doc-input"));
+  ok("误判的一行照标签读对", (await exported("exportLectureDocx")).includes("kṛṣṇa guḍa ||"), await b.txt("#doc-preview"));
+  await b.retype("#doc-input", "[HK] kRSNa guḍa ||");
+  ok("把那个词写成 IAST，提示即撤下", !/混有两种写法/.test(await b.txt("#doc-check")), await b.txt("#doc-check"));
+  // With HK selected for the page, or a double bar at the end, the line is Sanskrit and is read as chosen
+  for (const [mode, t, want] of [["hk", "oM maRipadme hUM phaT", "oṃ maṛipadme hūṃ phaṭ"], ["iast", "oM maRipadme hUM phaT ||", "ओम् मरिपद्मे हुम् फत्"]]) {
+    await b.choose("#doc-roman-mode", mode);
+    await b.retype("#doc-input", t);
+    const body = await exported("exportLectureDocx");
+    ok(`讲义选 ${mode.toUpperCase()}，混写行有提示而无按钮，导出照所选方式读`, (await buttons()) === "" && /混有两种写法/.test(await b.txt("#doc-check")) && body.includes(want), body);
+  }
+  await b.choose("#doc-roman-mode", "iast");
   // The same words, one kind to a line: two buttons, and the Word file has the right text
   await b.retype("#doc-input", "oM maRipadme hUM ||\n\nphaT ||\n\nvAza ||");
   ok("讲义分行后，SLP1 行单独发问", /SLP1.*maṇipadme.*HK.*maṛipadme/.test(await buttons()), await buttons());

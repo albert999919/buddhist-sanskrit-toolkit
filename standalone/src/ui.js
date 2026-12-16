@@ -662,13 +662,21 @@
     setTextareaValue(ta, lines.join("\n"));
   }
 
+  /** A line with HK and SLP1 words has no button. It is named first, and the other lines keep theirs. */
   function checkLecture(text, mode) {
     const lines = text.split("\n");
-    const { mixed, hk, slp1, doubts, capitals, plain } = Check.checkLectureLines(text, mode, Docx);
+    const found = Check.checkLectureLines(text, mode, Docx);
+    const rest = checkOtherLines(lines, found, mode);
+    if (!found.mixed.length) return rest;
+    const line = lines[found.mixed[0]];
+    const said = `「${line.trim()}」${Check.describeMixedLine(line)}`;
+    return { level: "warn", text: rest ? `${said}其余各行：${rest.text}` : said, actions: rest ? rest.actions : [] };
+  }
+
+  function checkOtherLines(lines, { hk, slp1, doubts, capitals, plain }, mode) {
     const bodyOf = (i) => lines[i].replace(/^\s*\[\w+\]\s*/, "");
     const asSlp1 = (idx, read) => ({ label: `按 SLP1 改写成 IAST：${read}`, run: () => changeLines(idx, Check.slp1LineToIast) });
     const quote = (idx) => idx.slice(0, 3).map((i) => `「${lines[i].trim()}」`).join("、") + (idx.length > 3 ? "等" : "");
-    if (mixed.length) return { level: "warn", text: quote(mixed.slice(0, 1)) + Check.describeMixedLine(lines[mixed[0]]), actions: [] };
     const twoWays = hk.map((i) => Check.asciiReadings(bodyOf(i)));
     const at = twoWays.findIndex(Boolean);
     if (at >= 0) {

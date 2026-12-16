@@ -338,9 +338,12 @@
       .join("；");
   }
 
-  /** A line with words that fit HK only and words that fit SLP1 only: whichever is chosen, some of them come out wrong. */
-  function mixedLineText(where, found) {
-    return `${where}混有两种写法：${describeMixture(found)}。整行照哪一种读都会错，请先把它们分成两行。`;
+  /**
+   * A line with words that fit HK only and words that fit SLP1 only: whichever is chosen, some of them come out wrong.
+   * A rare or misprinted word may be misjudged; `otherwise` says what to do then.
+   */
+  function mixedLineText(where, found, otherwise) {
+    return `${where}混有两种写法：${describeMixture(found)}。整行照哪一种读都会错，请先把它们分成两行。${otherwise}`;
   }
 
   /**
@@ -551,7 +554,7 @@
     for (const f of found) for (const s of ["hk", "slp1"]) all[s].push(...f[s]);
     if (!all.hk.length || !all.slp1.length) return null;
     const at = found.findIndex((f) => f.hk.length && f.slp1.length);
-    if (at >= 0) return { level: "warn", text: mixedLineText(`第 ${at + 1} 行`, found[at]), actions: [] };
+    if (at >= 0) return { level: "warn", text: mixedLineText(`第 ${at + 1} 行`, found[at], "若确是同一种写法，请在「输入方式」里直接选定。"), actions: [] };
     const actions = [];
     for (const s of ["hk", "slp1"]) {
       const own = lines.map((l, i) => found[i][s].length > 0 && looksAscii(l.raw));
@@ -711,7 +714,7 @@
     const mixedAt = foreign.findIndex((f) => f && f.found);
     const first = foreign.findIndex(Boolean);
     const otherNotice = () => {
-      if (mixedAt >= 0) return { level: "warn", text: mixedLineText(`第 ${mixedAt + 1} 行`, foreign[mixedAt].found), actions: [] };
+      if (mixedAt >= 0) return { level: "warn", text: mixedLineText(`第 ${mixedAt + 1} 行`, foreign[mixedAt].found, `若确是 ${name} 写法，不必理会。`), actions: [] };
       const { word, other } = foreign[first];
       const whole = lines.every((l, i) => foreign[i] || (!l.hasIast && !asciiReadings(l.raw) && !schemeEvidence(l.raw)[source].length));
       const read = cutWord(T.convertScript(word, other, "iast"));
@@ -902,7 +905,8 @@
   }
 
   function describeMixedLine(line) {
-    return mixedLineText("这一行", schemeEvidence(line.replace(RE_LINE_TAG, "")));
+    const hk = /^\s*\[hk\]/i.test(line);
+    return mixedLineText("这一行", schemeEvidence(line.replace(RE_LINE_TAG, "")), `若确是 HK 写法，${hk ? "不必理会" : "请自己在行首标上 [HK]"}。`);
   }
 
   function describeLectureDoubts(lines) {
