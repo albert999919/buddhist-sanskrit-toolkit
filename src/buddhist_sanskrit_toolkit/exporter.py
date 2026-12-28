@@ -168,12 +168,14 @@ def parse_collation_text(
     auto_devanagari: bool = True,
     auto_siddham: bool = True,
     prepend_siddham_sign: bool = False,
+    join_spaces: bool = False,
 ) -> list[CollationBlock]:
     """Parse structured Markdown/plain-text Sanskrit-Chinese blocks while preserving line order.
 
     Supports both LF and CRLF blank lines, optional explicit prefixes (``[IAST]``, ``[HK]``, ``[DEVA]``,
     ``[SIDD]``, ``[ZH]``, ``[NOTE]``), and avoids misclassifying English prose lines as Sanskrit. A ``[HK]``
-    line is converted to IAST and then treated like an ``[IAST]`` line.
+    line is converted to IAST and then treated like an ``[IAST]`` line. ``join_spaces`` writes a word-final
+    consonant in one akṣara with the next word in the Siddham lines made here; a ``[SIDD]`` line stays as written.
     """
     normalized = text.strip()
     if not normalized:
@@ -226,6 +228,7 @@ def parse_collation_text(
                         auto_devanagari=(auto_devanagari and not has_explicit_deva),
                         auto_siddham=emit_sidd,
                         use_sign=(prepend_siddham_sign and not siddham_sign_used),
+                        join_spaces=join_spaces,
                     )
                     if prepend_siddham_sign and emit_sidd:
                         siddham_sign_used = True
@@ -242,6 +245,7 @@ def parse_collation_text(
                     auto_devanagari=(auto_devanagari and not has_explicit_deva),
                     auto_siddham=emit_sidd,
                     use_sign=(prepend_siddham_sign and not siddham_sign_used),
+                    join_spaces=join_spaces,
                 )
                 if prepend_siddham_sign and emit_sidd:
                     siddham_sign_used = True
@@ -302,12 +306,15 @@ def _append_iast_with_auto_tracks(
     auto_devanagari: bool,
     auto_siddham: bool,
     use_sign: bool,
+    join_spaces: bool = False,
 ) -> None:
     if auto_siddham:
         blk.lines.append(
             TrackLine(
                 "siddham",
-                convert_script(iast_line, "iast", "siddham", prepend_siddham_sign=use_sign),
+                convert_script(
+                    iast_line, "iast", "siddham", prepend_siddham_sign=use_sign, join_spaces=join_spaces
+                ),
             )
         )
     if auto_devanagari:
@@ -402,6 +409,7 @@ def export_docx(
     auto_siddham: bool = True,
     prepend_siddham_sign: bool = False,
     devanagari_font: str = FONT_DEVA,
+    join_spaces: bool = False,
 ) -> Path:
     """Compile Sanskrit-Chinese collation text into a native multi-font OpenXML .docx file."""
     paragraph = partial(_build_paragraph_xml, deva_font=devanagari_font.strip() or FONT_DEVA)
@@ -414,6 +422,7 @@ def export_docx(
         auto_devanagari=auto_devanagari,
         auto_siddham=auto_siddham,
         prepend_siddham_sign=prepend_siddham_sign,
+        join_spaces=join_spaces,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -563,6 +572,7 @@ def export_html(
     auto_devanagari: bool = True,
     auto_siddham: bool = True,
     prepend_siddham_sign: bool = False,
+    join_spaces: bool = False,
 ) -> Path:
     """Export Sanskrit-Chinese collation text into a self-contained scholarly HTML document."""
     out = Path(output_path)
@@ -574,6 +584,7 @@ def export_html(
         auto_devanagari=auto_devanagari,
         auto_siddham=auto_siddham,
         prepend_siddham_sign=prepend_siddham_sign,
+        join_spaces=join_spaces,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
 

@@ -28,7 +28,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
 ASSETS = HERE / "assets"
-VERSION = "第二版三修（2026 年 12 月 16 日）"
+VERSION = "第三版（2026 年 12 月 28 日）"
 FOLDER = "梵典津梁_免安装版"
 PAGE = "梵典津梁_双击即用版.html"
 SUMS = "SHA256SUMS.txt"

@@ -474,6 +474,60 @@ assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhUM ||", "hk", D).dou
 }
 
 // The compatibility setting is written with and without an embedded font.
+// Spaces joined over: a word-final consonant is written in one akṣara with the next word, in Siddham only.
+const JOIN_TEXT = "namo bhagavat uṣṇīṣa oṃ ruru sphur jvala tiṣṭha";
+const JOIN_APART = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖿 𑖄𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿 𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙";
+const JOIN_DONE = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙";
+{
+  const join = (t, src = "iast", dst = "siddham") => T.convertScript(t, src, dst, { joinSpaces: true });
+  const plain = (t, src = "iast", dst = "siddham") => T.convertScript(t, src, dst);
+  assert.strictEqual(plain(JOIN_TEXT), JOIN_APART); // without the option: as every version before
+  assert.strictEqual(T.convertScript(JOIN_TEXT, "iast", "siddham", { joinSpaces: false }), JOIN_APART);
+  assert.strictEqual(join(JOIN_TEXT), JOIN_DONE);
+  assert.strictEqual(join("bhagavat uṣṇīṣa"), "𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬"); // tu
+  assert.strictEqual(join("sphur jvala"), "𑖭𑖿𑖣𑖲𑖨𑖿𑖕𑖿𑖪𑖩"); // rjva
+  assert.strictEqual(join("tat hūṃ"), "𑖝𑖝𑖿𑖮𑖳𑖽"); // t + h, not th
+  for (const t of ["oṃ ruru", "sarva artha", "namaḥ samanta", "hūṃ phaṭ", "bhagavat\nuṣṇīṣa", "bhagavat\r\nuṣṇīṣa", "bhagavat | uṣṇīṣa",
+    "bhagavat || uṣṇīṣa", "bhagavat, uṣṇīṣa", "bhagavat (uṣṇīṣa)", "bhagavat 108", "bhagavat\tuṣṇīṣa", "bhagavat T08n0251 a", "bhagavat `uṣṇīṣa`",
+    "bhagavat 吽 a", "bhagavat 'pi", "bhagavat ", " bhagavat"])
+    assert.strictEqual(join(t), plain(t), JSON.stringify(t));
+  for (const gap of ["  ", "\u00a0", "\u3000", " \u00a0\u3000"]) assert.strictEqual(join("bhagavat" + gap + "uṣṇīṣa"), join("bhagavat uṣṇīṣa"));
+  for (const dst of ["iast", "devanagari", "hk", "slp1"]) assert.strictEqual(join(JOIN_TEXT, "iast", dst), plain(JOIN_TEXT, "iast", dst), dst);
+  assert.strictEqual(join(JOIN_APART, "siddham"), JOIN_APART); // Siddham that was typed stays as its writer spaced it
+  assert.strictEqual(join(plain(JOIN_TEXT, "iast", "devanagari"), "devanagari"), JOIN_DONE);
+  const tokens = T.tokenize("tat u", "iast");
+  assert.strictEqual(T.joinAcrossSpaces(tokens).length, tokens.length - 1);
+  assert.strictEqual(tokens.length, 5); // the list handed in is left alone
+
+  // On the page: all five columns from one text, and only the Siddham one differs.
+  const off = I.convertForPage(JOIN_TEXT, "iast", {});
+  const on = I.convertForPage(JOIN_TEXT, "iast", { joinSpaces: true });
+  assert.deepStrictEqual([off.siddham, on.siddham], [JOIN_APART, JOIN_DONE]);
+  for (const k of ["devanagari", "iast", "hk", "slp1"]) assert.strictEqual(on[k], off[k], k);
+  assert.strictEqual(on.iast, JOIN_TEXT); // what was typed is shown as typed
+  // HK and SLP1 are read line by line, IAST letters among them included; the opening sign still goes first.
+  assert.strictEqual(I.convertForPage("namo bhagavat uSNISa oM ruru sphur jvala tiSTha", "hk", { joinSpaces: true }).siddham, JOIN_DONE);
+  assert.strictEqual(I.convertForPage("namo Bagavat uzRIza oM ruru sPur jvala tizWa", "slp1", { joinSpaces: true }).siddham, JOIN_DONE);
+  assert.strictEqual(I.convertForPage(JOIN_TEXT, "hk", { joinSpaces: true }).siddham, JOIN_DONE);
+  assert.strictEqual(I.convertForPage("bhagavat uSNISa", "hk", { joinSpaces: true, prependSiddhamSign: true }).siddham, SIGN + " 𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬");
+  assert.strictEqual(I.convertForPage(JOIN_APART, "siddham", { joinSpaces: true }).siddham, JOIN_APART);
+  // Every line stays a line: picture, Word copy and export pair the columns by line number.
+  const lines = I.convertForPage("bhagavat\nuṣṇīṣa tat sat\n\nphaṭ svāhā", "iast", { joinSpaces: true });
+  assert.deepStrictEqual(lines.siddham.split("\n"), [plain("bhagavat"), plain("uṣṇīṣa tatsat"), "", plain("phaṭsvāhā")]);
+  assert.deepStrictEqual(I.outputLines(lines).map((l) => l.iast), ["bhagavat", "uṣṇīṣa tat sat", "", "phaṭ svāhā"]);
+  // The check of the input does not depend on the option.
+  assert.strictEqual(I.checkInput(JOIN_TEXT, "iast"), null);
+
+  // A lecture: only the Siddham row made here is joined; a row typed in Siddham stays.
+  const rows = (t, o) => [].concat(...D.parseCollationText(t, o).map((b) => b.lines.map((l) => [l.track, l.text])));
+  assert.deepStrictEqual(rows(JOIN_TEXT, {})[0], ["siddham", JOIN_APART]);
+  assert.deepStrictEqual(rows(JOIN_TEXT, { joinSpaces: true })[0], ["siddham", JOIN_DONE]);
+  assert.deepStrictEqual(rows(JOIN_TEXT, { joinSpaces: true }).slice(1), rows(JOIN_TEXT, {}).slice(1));
+  assert.deepStrictEqual(rows("[SIDD] " + JOIN_APART + "\n" + JOIN_TEXT, { joinSpaces: true })[0], ["siddham", JOIN_APART]);
+  assert.deepStrictEqual(rows("bhagavat uSNISa", { joinSpaces: true, romanInputScript: "hk", hkToIast: I.hkToIast })[0], ["siddham", "𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬"]);
+  assert.deepStrictEqual(rows(JOIN_TEXT, { joinSpaces: true, prependSiddhamSign: true })[0], ["siddham", SIGN + " " + JOIN_DONE]);
+}
+
 (async () => {
   for (const font of [null, new Uint8Array(64)]) {
     const z = Buffer.from(await D.buildDocxBytes("oṃ", { siddhamFontBytes: font, embedSiddhamFont: Boolean(font) }));
@@ -500,6 +554,11 @@ assert.deepStrictEqual(I.checkLectureLines("Atha khalu ||\nhUM ||", "hk", D).dou
     assert.deepStrictEqual([body[0], body.pop()], ["T", ""]);
     assert.ok(sameRows(body.slice(1), want), JSON.stringify([body, want]));
     assert.ok(sameRows(lectureRows(t, "hk"), want), JSON.stringify(lectureRows(t, "hk")));
+  }
+  // The exported file has the Siddham row as the preview shows it, joined or not.
+  for (const [joinSpaces, want] of [[false, JOIN_APART], [true, JOIN_DONE]]) {
+    const body = docxText(Buffer.from(await D.buildDocxBytes(JOIN_TEXT, { title: "T", joinSpaces }))).split("\n");
+    assert.ok(body.includes(want) && body.includes(JOIN_DONE) === joinSpaces && body.includes(JOIN_TEXT), JSON.stringify(body));
   }
   console.log("PASS: page-only rules");
 })();

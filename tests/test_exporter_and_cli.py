@@ -359,6 +359,91 @@ class TestExporterWebAndCLI(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_join_spaces_in_export_cli_and_workbench(self) -> None:
+        text = "namo bhagavat uṣṇīṣa oṃ ruru sphur jvala tiṣṭha"
+        apart = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖿 𑖄𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿 𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙"
+        joined = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙"
+        deva = "नमो भगवत् उष्णीष ओं रुरु स्फुर् ज्वल तिष्ठ"
+
+        # The lecture: only the Siddham line made here is joined; every other line, and Siddham that was typed, stay
+        rows = lambda t, **kw: [(ln.track, ln.text) for b in parse_collation_text(t, **kw) for ln in b.lines]  # noqa: E731
+        self.assertEqual(rows(text), [("siddham", apart), ("devanagari", deva), ("iast", text)])
+        self.assertEqual(rows(text, join_spaces=False), rows(text))
+        self.assertEqual(rows(text, join_spaces=True), [("siddham", joined), ("devanagari", deva), ("iast", text)])
+        self.assertEqual(rows("[HK] bhagavat uSNISa", join_spaces=True)[0], ("siddham", "𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬"))
+        self.assertEqual(rows(f"[SIDD] {apart}\n{text}", join_spaces=True)[0], ("siddham", apart))
+        self.assertEqual(
+            rows(text, join_spaces=True, prepend_siddham_sign=True)[0], ("siddham", "\U000115c1 " + joined)
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "draft.md"
+            src.write_bytes(text.encode("utf-8"))
+            for flags, want in (([], apart), (["--join-spaces"], joined)):
+                for name in ("out.html", "out.docx"):
+                    out = Path(tmp) / name
+                    self.assertEqual(main(["export", "-f", str(src), "-o", str(out), *flags]), 0)
+                    if name.endswith(".docx"):
+                        with zipfile.ZipFile(out) as zf:
+                            body = "".join(t.text or "" for t in ET.fromstring(zf.read("word/document.xml")).iter(f"{W_NS}t"))
+                    else:
+                        body = out.read_text(encoding="utf-8")
+                    self.assertIn(want, body, (flags, name))
+                    self.assertIn(deva, body)
+                    self.assertEqual(joined in body, bool(flags), (flags, name))
+                out = Path(tmp) / "out.txt"
+                self.assertEqual(main(["convert", text, *flags, "-o", str(out)]), 0)
+                self.assertEqual(out.read_text(encoding="utf-8"), want)
+                self.assertEqual(main(["convert", text, "-t", "devanagari", *flags, "-o", str(out)]), 0)
+                self.assertEqual(out.read_text(encoding="utf-8"), deva)
+            for fn in (export_html, export_docx):
+                made = fn(text, Path(tmp) / ("api" + (".html" if fn is export_html else ".docx")), join_spaces=True)
+                self.assertTrue(made.exists())
+
+        server = _ExclusiveThreadingHTTPServer(("127.0.0.1", 0), WorkbenchHandler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def post(path: str, payload: dict) -> bytes:
+                c = HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("POST", path, body=json.dumps(payload).encode("utf-8"),
+                          headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"})
+                data = c.getresponse().read()
+                c.close()
+                return data
+
+            # A request without the field, as an older page sends it, is answered as before
+            plain = json.loads(post("/api/translit", {"text": text, "source": "iast"}))
+            off = json.loads(post("/api/translit", {"text": text, "source": "iast", "join_spaces": False}))
+            on = json.loads(post("/api/translit", {"text": text, "source": "iast", "join_spaces": True}))
+            self.assertEqual((plain["siddham"], off["siddham"], on["siddham"]), (apart, apart, joined))
+            for script in ("devanagari", "iast", "hk", "slp1"):
+                self.assertEqual(on[script], plain[script], script)
+            hk = json.loads(post("/api/translit", {"text": "bhagavat uSNISa", "source": "hk", "join_spaces": True,
+                                                   "prepend_siddham_sign": True}))
+            self.assertEqual(hk["siddham"], "\U000115c1 𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬")
+            typed = json.loads(post("/api/translit", {"text": apart, "source": "siddham", "join_spaces": True}))
+            self.assertEqual(typed["siddham"], apart)
+            for payload, want in (({}, apart), ({"join_spaces": True}, joined)):
+                page = post("/api/export", {"text": text, "format": "html", **payload}).decode("utf-8")
+                self.assertIn(want, page)
+                self.assertEqual(joined in page, bool(payload))
+            # Both pages offer the choice, ticked, and send it
+            html = self._get(port, "/")
+            for field in ('id="tr-join" checked', 'id="tm-join" checked', "join_spaces: now.join", "'tr-join'", "'tm-join'"):
+                self.assertIn(field, html, field)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    @staticmethod
+    def _get(port: int, path: str) -> str:
+        c = HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", path, headers={"Host": f"127.0.0.1:{port}"})
+        data = c.getresponse().read().decode("utf-8")
+        c.close()
+        return data
+
 
 if __name__ == "__main__":
     unittest.main()

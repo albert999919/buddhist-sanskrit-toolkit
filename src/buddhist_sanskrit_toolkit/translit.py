@@ -854,13 +854,46 @@ def _tokenize_abugida(
     return tokens
 
 
+# The spaces a writer leaves between words: the ASCII space, the no-break space, and the full-width space of a Chinese IME
+_WORD_SPACES = frozenset(" \u00a0\u3000")
+
+
+def join_across_spaces(tokens: list[Token]) -> list[Token]:
+    """Drop the spaces between a word that ends in a consonant and the letter that begins the next word.
+
+    A manuscript writes ``bhagavat uṣṇīṣa`` with ``t`` and ``u`` in one akṣara, ``tu``, and ``sphur jvala`` with the
+    conjunct ``rjva``; a word-final consonant never stands alone under a virāma there. Only this is joined: spaces after a
+    vowel, anusvāra or visarga stay, and so do line breaks, daṇḍas, digits, other punctuation and protected spans, since
+    none of them is a letter to join to. No sandhi is applied: ``sarva artha`` keeps its space and both of its ``a``.
+    """
+    out: list[Token] = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        out.append(tok)
+        i += 1
+        if tok.kind != "cons":
+            continue
+        j = i
+        while j < n and tokens[j].kind == "other" and tokens[j].value in _WORD_SPACES:
+            j += 1
+        if i < j < n and tokens[j].kind in ("cons", "vowel"):
+            i = j
+    return out
+
+
 def render_tokens(
     tokens: list[Token],
     target_script: str,
     *,
     prepend_siddham_sign: bool = False,
+    join_spaces: bool = False,
 ) -> str:
-    """Render canonical Token stream into ``target_script``."""
+    """Render canonical Token stream into ``target_script``.
+
+    ``join_spaces`` applies to Siddham only: see ``join_across_spaces``.
+    """
     script = target_script.lower().strip()
     if script not in SUPPORTED_SCRIPTS:
         raise ValueError(f"Unsupported target script '{target_script}'. Supported: {SUPPORTED_SCRIPTS}")
@@ -917,7 +950,7 @@ def render_tokens(
         )
 
     rendered = _render_abugida(
-        tokens,
+        join_across_spaces(tokens) if join_spaces else tokens,
         virama=SIDD_VIRAMA,
         indep_vowels=SIDD_INDEP_VOWELS,
         vowel_signs=SIDD_VOWEL_SIGNS,
@@ -987,12 +1020,22 @@ def convert_script(
     prepend_siddham_sign: bool = False,
     strip_siddham_sign: bool = False,
     preserve_protected: bool = True,
+    join_spaces: bool = False,
 ) -> str:
-    """Convert Sanskrit text from ``source_script`` to ``target_script``."""
+    """Convert Sanskrit text from ``source_script`` to ``target_script``.
+
+    ``join_spaces`` writes a word-final consonant in one akṣara with the next word (``join_across_spaces``). It changes
+    Siddham output only, and leaves text that was Siddham to begin with as its writer spaced it.
+    """
     tokens = tokenize(
         text,
         source_script,
         preserve_protected=preserve_protected,
         strip_siddham_sign=strip_siddham_sign,
     )
-    return render_tokens(tokens, target_script, prepend_siddham_sign=prepend_siddham_sign)
+    return render_tokens(
+        tokens,
+        target_script,
+        prepend_siddham_sign=prepend_siddham_sign,
+        join_spaces=join_spaces and source_script.lower().strip() != "siddham",
+    )

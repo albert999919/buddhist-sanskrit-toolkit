@@ -1,5 +1,6 @@
 /**
- * Page controller for 梵典津梁 · 免安装双击即用版. Works from file:// and makes no network request.
+ * Page controller for 梵典津梁 · 免安装双击即用版. Works from file:// and from a web address alike, and makes no
+ * network request.
  */
 (function () {
   "use strict";
@@ -47,13 +48,18 @@
   const CHECK_FAILED = "写法检查出错，这次没有提示，转写仍在。请照 IAST 一栏自行核对。";
   const THEME_LABEL = { xuan: "宣纸底", white: "白底", transparent: "透明底", transparent_gold: "透明底泥金" };
   const TRACK_LABEL = { siddham: "悉昙", devanagari: "天城", iast: "转写", chinese: "文句", note: "校记" };
-  const LECTURE_FIELDS = ["doc-title", "doc-roman-mode", "doc-auto-sidd", "doc-auto-deva", "doc-sign", "doc-embed-font"];
+  const LECTURE_FIELDS = ["doc-title", "doc-roman-mode", "doc-auto-sidd", "doc-auto-deva", "doc-sign", "doc-join", "doc-embed-font"];
   const DRAFT_KEY = "bst-lecture-draft";
   const SIZE_KEY = "bst-paste-size";
   const LONG_TEXT = 4000;
   const PREVIEW_ROWS = 300;
   const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   const IS_MAC = /Mac/i.test(navigator.platform || "");
+  // The same file may be put on a web server. There the heading must not speak of double-clicking a file.
+  const FROM_FILE = window.location.protocol === "file:";
+  // Pages inside WeChat cannot save files. Not tried in WeChat itself: only the wording differs, the download is still started.
+  const IN_WECHAT = /MicroMessenger/i.test(navigator.userAgent || "");
+  const WECHAT_WAY_OUT = "微信里的网页通常存不下文件。若没有反应，请点右上角的「…」，选「在浏览器打开」，再点一次。";
   const PASTE_KEY = IS_MAC ? "⌘V" : "Ctrl+V";
   const COPY_KEY = IS_MAC ? "⌘C" : "Ctrl+C";
 
@@ -185,6 +191,20 @@
     return s;
   }
 
+  /** What to say once a download has been started: inside WeChat it mostly comes to nothing, so the way out is named. */
+  function savedNotice(text, inWeChat) {
+    return IN_WECHAT ? { level: "warn", text: (inWeChat || "") + WECHAT_WAY_OUT, actions: [] } : { level: "ok", text, actions: [] };
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error("图片没有读出来，请再试一次。"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -238,7 +258,10 @@
     if (text.trim()) {
       try {
         if (state.preset) detachPresetIfEdited(Check.convertForPage(text, source, {}).iast);
-        res = Check.convertForPage(text, source, { prependSiddhamSign: byId("tr-sign").checked });
+        res = Check.convertForPage(text, source, {
+          prependSiddhamSign: byId("tr-sign").checked,
+          joinSpaces: byId("tr-join").checked,
+        });
       } catch (err) {
         res = EMPTY;
         notice = { level: "err", text: "转写出错：" + errorText(err), actions: [] };
@@ -508,12 +531,17 @@
     try {
       const blob = await renderCardBlob();
       if (seq !== state.previewSeq) return; // a newer input has taken over
-      const url = URL.createObjectURL(blob);
+      // Inside WeChat the picture is saved by a long press on it, which needs the picture itself in the address.
+      const url = IN_WECHAT ? await blobToDataUrl(blob) : URL.createObjectURL(blob);
+      if (seq !== state.previewSeq) {
+        if (!IN_WECHAT) URL.revokeObjectURL(url);
+        return;
+      }
       const img = document.createElement("img");
       img.alt = "悉昙图片预览";
       img.src = url;
       setPreview(img);
-      state.previewUrl = url;
+      if (!IN_WECHAT) state.previewUrl = url;
     } catch (err) {
       if (seq === state.previewSeq) setPreview(previewMessage(errorText(err), true));
     }
@@ -548,8 +576,8 @@
     const name = pictureName();
     try {
       downloadBlob(await renderCardBlob(), name);
-      flashButton(btn, "已下载");
-      showNotice("card-notice", { level: "ok", text: `已存入浏览器的「下载」文件夹：${name}`, actions: [] });
+      flashButton(btn, IN_WECHAT ? "请看下面的说明" : "已下载");
+      showNotice("card-notice", savedNotice(`已存入浏览器的「下载」文件夹：${name}`, "也可以长按下面的预览图，选「保存图片」。"));
     } catch (err) {
       showNotice("card-notice", { level: "err", text: errorText(err), actions: [] });
     }
@@ -619,12 +647,8 @@
     const name = safeFileName(title, "悉昙梵文对照") + ".docx";
     try {
       downloadBlob(await makeDocx(lines.join("\n"), { title, autoDevanagari: false, autoSiddham: false }), name);
-      flashButton(btn, "已导出");
-      showNotice("act-notice", {
-        level: "ok",
-        text: `已存入浏览器的「下载」文件夹：${name}。悉昙字体已装在文档里，对方不装字体也能看。`,
-        actions: [],
-      });
+      flashButton(btn, IN_WECHAT ? "请看下面的说明" : "已导出");
+      showNotice("act-notice", savedNotice(`已存入浏览器的「下载」文件夹：${name}。悉昙字体已装在文档里，对方不装字体也能看。`));
     } catch (err) {
       showNotice("act-notice", { level: "err", text: "导出 Word 失败：" + errorText(err), actions: [] });
     }
@@ -639,6 +663,7 @@
       autoDevanagari: byId("doc-auto-deva").checked,
       autoSiddham: byId("doc-auto-sidd").checked,
       prependSiddhamSign: byId("doc-sign").checked,
+      joinSpaces: byId("doc-join").checked,
       romanInputScript: byId("doc-roman-mode").value,
       hkToIast: Check.hkToIast,
     };
@@ -957,16 +982,16 @@
     const name = safeFileName(title, "梵汉佛典对勘讲义") + ".docx";
     try {
       downloadBlob(await makeDocx(text, Object.assign({ title, embedSiddhamFont: embed }, lectureOptions())), name);
-      flashButton(btn, "已导出");
-      showNotice("doc-notice", {
-        level: "ok",
-        text:
+      flashButton(btn, IN_WECHAT ? "请看下面的说明" : "已导出");
+      showNotice(
+        "doc-notice",
+        savedNotice(
           `已存入浏览器的「下载」文件夹：${name}。` +
-          (embed
-            ? "悉昙字体已装在文档里，对方不装字体也能用 Word 查看、改稿。"
-            : "这一份没有内嵌字体，要在装有悉昙字体的电脑上看。"),
-        actions: [],
-      });
+            (embed
+              ? "悉昙字体已装在文档里，对方不装字体也能用 Word 查看、改稿。"
+              : "这一份没有内嵌字体，要在装有悉昙字体的电脑上看。")
+        )
+      );
     } catch (err) {
       showNotice("doc-notice", { level: "err", text: "导出讲义出错：" + errorText(err), actions: [] });
     }
@@ -1041,6 +1066,7 @@
       state.signFromPreset = false;
       runTranslit();
     });
+    byId("tr-join").addEventListener("change", runTranslit);
     byId("card-zh-note").addEventListener("input", () => {
       state.noteFromPreset = false;
       if (byId("card-drawer").open) schedulePreview();
@@ -1056,7 +1082,7 @@
     });
     byId("doc-input").addEventListener("input", onLectureInput);
     byId("doc-title").addEventListener("input", saveDraft);
-    ["doc-roman-mode", "doc-auto-sidd", "doc-auto-deva", "doc-sign"].forEach((id) => {
+    ["doc-roman-mode", "doc-auto-sidd", "doc-auto-deva", "doc-sign", "doc-join"].forEach((id) => {
       byId(id).addEventListener("change", onLectureInput);
     });
 
@@ -1078,6 +1104,13 @@
     restoreDraft();
     loadPreset("avira");
     refreshFontStatusBadge();
+
+    if (FROM_FILE) {
+      document.title = "梵典津梁 · 免安装双击即用版";
+    } else {
+      setText(byId("page-title"), "梵典津梁");
+      setText(byId("page-sub"), "打梵字 · 转悉昙 · 做图片 · 排 Word 讲义。转写都在你的浏览器里完成，输入的内容不上传。");
+    }
 
     const warn = byId("boot-warn");
     if (warn) warn.style.display = "none";

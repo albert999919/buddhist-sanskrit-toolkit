@@ -288,12 +288,13 @@
   }
 
   function appendIastWithAutoTracks(blk, iastLine, opts) {
-    const { autoDevanagari, autoSiddham, useSign } = opts;
+    const { autoDevanagari, autoSiddham, useSign, joinSpaces } = opts;
     if (autoSiddham) {
       blk.lines.push({
         track: "siddham",
         text: BSTTranslit.convertScript(iastLine, "iast", "siddham", {
           prependSiddhamSign: useSign,
+          joinSpaces: Boolean(joinSpaces),
         }),
       });
     }
@@ -311,12 +312,15 @@
    * Supports `romanInputScript` ("iast" default, or "hk" if user typed Harvard-Kyoto directly).
    * `hkToIast(line, tagged)` lets the page settle IAST letters found in HK lines; `tagged` is true where the line
    * itself says [HK]. Without it the lines go through the engine as is.
+   * `joinSpaces` writes a word-final consonant in one akṣara with the next word in the Siddham lines made here; a line
+   * that is Siddham already stays as written.
    */
   function parseCollationText(text, options = {}) {
     const {
       autoDevanagari = true,
       autoSiddham = true,
       prependSiddhamSign = false,
+      joinSpaces = false,
       romanInputScript = "iast",
       hkToIast = DEFAULT_HK_TO_IAST,
     } = options;
@@ -393,6 +397,7 @@
               autoDevanagari: autoDevanagari && !hasExplicitDeva,
               autoSiddham: emitSidd,
               useSign: prependSiddhamSign && !siddhamSignUsed,
+              joinSpaces,
             });
             if (prependSiddhamSign && emitSidd) siddhamSignUsed = true;
           } else {
@@ -408,6 +413,7 @@
             autoDevanagari: autoDevanagari && !hasExplicitDeva,
             autoSiddham: emitSidd,
             useSign: prependSiddhamSign && !siddhamSignUsed,
+            joinSpaces,
           });
           if (prependSiddhamSign && emitSidd) siddhamSignUsed = true;
         } else {
@@ -700,6 +706,7 @@
       autoDevanagari = true,
       autoSiddham = true,
       prependSiddhamSign = false,
+      joinSpaces = false,
       romanInputScript = "iast",
       embedSiddhamFont = true,
       siddhamFontBase64 = "",
@@ -711,6 +718,7 @@
       autoDevanagari,
       autoSiddham,
       prependSiddhamSign,
+      joinSpaces,
       romanInputScript,
       hkToIast: options.hkToIast,
     });

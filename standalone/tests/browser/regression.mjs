@@ -1,6 +1,7 @@
 // Regression run in a real browser: node regression.mjs <page.html> [chrome|edge]
 // The clipboard is used. Run it as: py -X utf8 tests/keep_clipboard.py node tests/browser/regression.mjs PAGE chrome
 import crypto from "node:crypto";
+import http from "node:http";
 import { launch, sleep, fs } from "./lib.mjs";
 import { docxText } from "./docx_text.mjs";
 import { sameRows } from "./rows.mjs";
@@ -10,6 +11,9 @@ const browser = process.argv[3] || "chrome";
 const on = (fn) => `[onclick*="${fn}("]`;
 const COMBINING = /^[\u{115AF}-\u{115C0}\u{115DC}\u{115DD}\u0900-\u0903\u093A-\u094F\u0300-\u036F]/u;
 const HUM = "\u{115AE}\u{115B3}\u{115BD}";
+const JOIN_TEXT = "namo bhagavat uṣṇīṣa oṃ ruru sphur jvala tiṣṭha";
+const JOIN_APART = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖿 𑖄𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿 𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙";
+const JOIN_DONE = "𑖡𑖦𑖺 𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬 𑖌𑖽 𑖨𑖲𑖨𑖲 𑖭𑖿𑖣𑖲𑖨𑖿𑖕𑖿𑖪𑖩 𑖝𑖰𑖬𑖿𑖙";
 let pass = 0;
 const failed = [];
 const ok = (name, cond, detail = "") => {
@@ -32,6 +36,7 @@ await guard("start", async () => {
   ok("启动后无报错", b.exceptions.length === 0, b.exceptions.join());
   ok("启动提示已收起", await b.ev(`(() => { const e = document.getElementById("boot-warn"); return e && getComputedStyle(e).display === "none"; })()`));
   ok("默认示例有三种书写", (await b.txt("#out-siddham")).includes(HUM) && (await b.txt("#out-deva")).includes("हूं"));
+  ok("从文件打开，页头说双击即用", (await b.txt("#page-title")).includes("免安装双击即用版") && (await b.ev("document.title")).includes("免安装双击即用版"));
 });
 
 await guard("caption", async () => {
@@ -266,8 +271,11 @@ const exported = async (name) => {
   await b.click(on(name), 600);
   return docxText(fs.readFileSync(await b.newFile(had)));
 };
-/** What stands in a Word file or a preview, row by row: every line of IAST as Siddham, Devanagari and IAST, other rows as given. */
-const rowsFor = (lines, plain = []) => b.ev(`${JSON.stringify(lines)}.flatMap((x) => [BSTTranslit.convertScript(x, "iast", "siddham"), BSTTranslit.convertScript(x, "iast", "devanagari"), x])`).then((x) => x.concat(plain));
+/**
+ * What stands in a Word file or a preview, row by row: every line of IAST as Siddham, Devanagari and IAST, other rows as given.
+ * Siddham is joined over spaces if the box of the lecture page says so, as it does unless a test unticks it.
+ */
+const rowsFor = (lines, plain = []) => b.ev(`${JSON.stringify(lines)}.flatMap((x) => [BSTTranslit.convertScript(x, "iast", "siddham", { joinSpaces: document.getElementById("doc-join").checked }), BSTTranslit.convertScript(x, "iast", "devanagari"), x])`).then((x) => x.concat(plain));
 const bodyRows = (text) => text.split("\n").slice(1, -1); // without the title and the end
 const previewRows = () => b.ev(`[...document.querySelectorAll("#doc-preview .pv-text")].map((x) => x.textContent)`);
 const notice = (id) => b.ev(`(() => { const e = document.getElementById("${id}"); return getComputedStyle(e).display === "none" ? "" : e.textContent; })()`);
@@ -641,6 +649,49 @@ await guard("append", async () => {
   await b.ev("localStorage.clear()");
 });
 
+await guard("join", async () => {
+  await b.open(page);
+  ok("「空格处自动连写」默认勾上", await b.ev(`document.getElementById("tr-join").checked && document.getElementById("doc-join").checked`));
+  await b.ev(`(() => { const e = document.getElementById("tr-sign"); if (e.checked) e.click(); })()`);
+  await b.retype("#tr-input", JOIN_TEXT);
+  await sleep(600);
+  ok("词尾辅音与下一个字连写", (await b.txt("#out-siddham")) === JOIN_DONE, await b.txt("#out-siddham"));
+  ok("连写只改悉昙一栏", (await b.txt("#out-deva")) === "नमो भगवत् उष्णीष ओं रुरु स्फुर् ज्वल तिष्ठ" && (await b.txt("#out-iast")) === JOIN_TEXT && (await b.val("#tr-input")) === JOIN_TEXT,
+    await b.txt("#out-deva"));
+  await b.ev("window.__drawn = []");
+  await b.ev(`document.getElementById("card-drawer").open = true`);
+  await b.choose("#card-theme", "white");
+  await sleep(1500);
+  ok("图片随连写", (await b.ev("window.__drawn")).some((t) => t.includes("𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬")) && !(await b.ev("window.__drawn")).some((t) => t.includes("𑖥𑖐𑖪𑖝𑖿 𑖄")),
+    (await b.ev("window.__drawn")).join("|"));
+  let body = await exported("exportQuickSingleDocx");
+  ok("导出的 Word 随连写", body.includes("𑖥𑖐𑖪𑖝𑖲𑖬𑖿𑖜𑖱𑖬") && !body.includes("𑖥𑖐𑖪𑖝𑖿 𑖄"), body);
+  await b.click("#tr-join");
+  await sleep(600);
+  ok("取消勾选，悉昙与旧版相同", (await b.txt("#out-siddham")) === JOIN_APART, await b.txt("#out-siddham"));
+  body = await exported("exportQuickSingleDocx");
+  ok("取消勾选，导出的 Word 也不连写", body.includes("𑖥𑖐𑖪𑖝𑖿 𑖄𑖬𑖿𑖜𑖱𑖬") && !body.includes("𑖥𑖐𑖪𑖝𑖲"), body);
+  await b.click("#tr-join");
+  await sleep(600);
+  ok("再勾上，又连写", (await b.txt("#out-siddham")) === JOIN_DONE);
+  await b.ev(`BSTApp.switchTab("lecture", document.querySelectorAll(".nav-tab")[1])`);
+  await b.retype("#doc-input", JOIN_TEXT);
+  await sleep(700);
+  ok("讲义预览随连写", (await previewRows()).some((r) => r.includes(JOIN_DONE)), (await previewRows()).join("|"));
+  body = await exported("exportLectureDocx");
+  ok("讲义导出随连写", body.includes(JOIN_DONE) && body.includes("नमो भगवत् उष्णीष") && body.includes(JOIN_TEXT), body);
+  await b.click("#doc-join");
+  await sleep(700);
+  ok("讲义取消勾选，预览与旧版相同", (await previewRows()).some((r) => r.includes(JOIN_APART)) && !(await previewRows()).some((r) => r.includes(JOIN_DONE)), (await previewRows()).join("|"));
+  body = await exported("exportLectureDocx");
+  ok("讲义取消勾选，导出与旧版相同", body.includes(JOIN_APART) && !body.includes(JOIN_DONE), body);
+  await b.click("#doc-join");
+  await b.ev(`BSTApp.switchTab("translit", document.querySelector(".nav-tab"))`);
+  await b.retype("#tr-input", "oṃ ruru |\nsarva artha\ntat\nsat || tat");
+  await sleep(600);
+  ok("元音、ṃ 后与换行、竖线处不连", (await b.txt("#out-siddham")).replace(/\r/g, "") === "𑖌𑖽 𑖨𑖲𑖨𑖲 𑗂\n𑖭𑖨𑖿𑖪 𑖀𑖨𑖿𑖞\n𑖝𑖝𑖿\n𑖭𑖝𑖿 𑗃 𑖝𑖝𑖿", JSON.stringify(await b.txt("#out-siddham")));
+});
+
 await guard("content", async () => {
   await b.open(page);
   const all = await b.ev(`document.body.innerHTML + JSON.stringify([...document.querySelectorAll("input")].map((x) => x.placeholder + x.value))`);
@@ -691,6 +742,49 @@ await guard("old", async () => {
   ok("旧浏览器无脚本报错", old.exceptions.length === 0, old.exceptions.join());
 });
 await old.close();
+
+// The same file from a web address, on a phone, and inside WeChat (by its browser name only: not tried in WeChat itself).
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(fs.readFileSync(page));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const site = `http://127.0.0.1:${server.address().port}/`;
+const web = await launch({ browser, port: 9393 });
+await guard("web address", async () => {
+  await web.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 2, mobile: true });
+  await web.open(site);
+  ok("从网址打开，页头不说双击", (await web.txt("#page-title")) === "梵典津梁" && (await web.ev("document.title")) === "梵典津梁" && /不上传/.test(await web.txt("#page-sub")),
+    await web.txt("#page-title"));
+  ok("从网址打开，启动提示已收起", await web.ev(`getComputedStyle(document.getElementById("boot-warn")).display === "none"`));
+  ok("从网址打开，照常转写", (await web.txt("#out-siddham")).includes(HUM));
+  ok("手机上输入框不自动改大写", await web.ev(`["tr-input", "doc-input"].every((id) => document.getElementById(id).getAttribute("autocapitalize") === "off")`));
+  await web.ev(`document.getElementById("card-drawer").open = true`);
+  await sleep(600);
+  const small = await web.ev(`[...document.querySelectorAll("input[type=text], select, textarea")].filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.id).join()`);
+  ok("手机宽度下可见的输入框字号不小于 16px", small === "", small);
+  ok("手机宽度下展开制图台也不横溢", await web.ev("document.documentElement.scrollWidth <= innerWidth"), await web.ev("document.documentElement.scrollWidth"));
+  ok("从网址打开，预览图仍用临时地址", await web.until(`(document.querySelector("#card-preview-wrap img") || { src: "" }).src.startsWith("blob:")`, 6000));
+  let before = web.files();
+  await web.click(on("downloadSiddhamPng"));
+  ok("从网址打开，照常下载图片", Boolean(await web.newFile(before)) && /已存入/.test(await web.txt("#card-notice")), await web.txt("#card-notice"));
+
+  await web.send("Emulation.setUserAgentOverride", {
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.50(0x18003233) NetType/WIFI Language/zh_CN",
+  });
+  await web.open(site);
+  await web.ev(`document.getElementById("card-drawer").open = true`);
+  ok("微信标识下，预览图可长按保存", await web.until(`(document.querySelector("#card-preview-wrap img") || { src: "" }).src.startsWith("data:image/png;base64,")`, 6000));
+  await web.click(on("downloadSiddhamPng"));
+  const notice = await web.txt("#card-notice");
+  ok("微信标识下，下载图片后说明长按与出路", /长按/.test(notice) && /在浏览器打开/.test(notice) && !/已存入/.test(notice), notice);
+  await web.click(on("exportQuickSingleDocx"));
+  ok("微信标识下，导出 Word 后说明出路", /在浏览器打开/.test(await web.txt("#act-notice")) && !/已存入/.test(await web.txt("#act-notice")), await web.txt("#act-notice"));
+  ok("从网址打开，只取本页", web.requests.every((u) => u.startsWith(site) || /^(data|blob|about)/.test(u)), web.requests.filter((u) => !u.startsWith(site) && /^http/.test(u)).join());
+  ok("从网址打开，无脚本报错", web.exceptions.length === 0, web.exceptions.join(" ; "));
+});
+await web.close();
+server.close();
 
 console.log(`\n${pass} 项通过，${failed.length} 项不通过${failed.length ? "：" + failed.join("；") : ""}`);
 process.exit(failed.length ? 1 : 0);

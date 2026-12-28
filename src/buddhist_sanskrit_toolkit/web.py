@@ -413,6 +413,7 @@ WORKBENCH_HTML = r"""<!DOCTYPE html>
         </select>
       </label>
       <label><input type="checkbox" id="tr-sign" checked> 悉昙冠首加吉祥符 (𑗁)</label>
+      <label title="前一个词以辅音收尾时，悉昙里去掉空格，与后一个字合成一字；元音、ṃ、ḥ 收尾处空格照旧。取消勾选即与旧版相同。"><input type="checkbox" id="tr-join" checked> 空格处自动连写</label>
       <button class="action" onclick="runTranslit()">立即转换 / Convert All</button>
     </div>
     <div id="tr-results" class="result-grid"></div>
@@ -463,6 +464,7 @@ namo bhagavate vajrasattvāya | oṃ vajrācārya mahāmudrāṃ maṇḍale dar
       <input type="text" id="tm-title" value="梵汉佛典对勘译稿" placeholder="导出文档标题">
       <label><input type="checkbox" id="tm-deva" checked> 自动配天城体轨</label>
       <label><input type="checkbox" id="tm-sidd" checked> 自动配悉昙体轨</label>
+      <label title="前一个词以辅音收尾时，悉昙里去掉空格，与后一个字合成一字；元音、ṃ、ḥ 收尾处空格照旧。取消勾选即与旧版相同。"><input type="checkbox" id="tm-join" checked> 悉昙空格处自动连写</label>
       <label>Word 天城体字体:
         <select id="tm-font">
           <option value="Nirmala UI" selected>Nirmala UI（Windows 自带）</option>
@@ -648,13 +650,15 @@ function isFresh(elId) {
 const trState = () => ({
   text: document.getElementById('tr-input').value,
   source: document.getElementById('tr-source').value,
-  sign: document.getElementById('tr-sign').checked
+  sign: document.getElementById('tr-sign').checked,
+  join: document.getElementById('tr-join').checked
 });
 const tmState = fmt => ({
   text: document.getElementById('tm-input').value,
   title: document.getElementById('tm-title').value,
   deva: document.getElementById('tm-deva').checked,
   sidd: document.getElementById('tm-sidd').checked,
+  join: document.getElementById('tm-join').checked,
   font: document.getElementById('tm-font').value,
   fmt
 });
@@ -708,7 +712,7 @@ async function runTranslit(keep = null) {
   const task = startTask('translit', trState);
   const now = task.asked;
   try {
-    const data = await postJSON('/api/translit', {text: now.text, source: now.source, prepend_siddham_sign: now.sign});
+    const data = await postJSON('/api/translit', {text: now.text, source: now.source, prepend_siddham_sign: now.sign, join_spaces: now.join});
     if (!mayShow(task, 'tr-results', TR_CHANGED)) return;
     if (data.conflict_total && !(keep && sameState(keep, now))) { askAboutScheme(data, now); return; }
     put('tr-results', `
@@ -866,6 +870,7 @@ async function downloadExport(fmt, keep = null) {
       title: now.title || '梵汉佛典对勘译稿',
       auto_devanagari: now.deva,
       auto_siddham: now.sidd,
+      join_spaces: now.join,
       devanagari_font: now.font,
       format: fmt
     };
@@ -891,11 +896,11 @@ async function downloadExport(fmt, keep = null) {
   } catch (e) { if (mayShow(task, at, tmChanged(fmt))) renderError(at, e.message); }
 }
 for (const [ids, drop] of [
-  [['tr-input', 'tr-source', 'tr-sign'], () => { dropTranslitQuestion(); isFresh('tr-results'); }],
+  [['tr-input', 'tr-source', 'tr-sign', 'tr-join'], () => { dropTranslitQuestion(); isFresh('tr-results'); }],
   [['lt-input', 'lt-bija', 'lt-sandhi', 'lt-case'], () => isFresh('lt-results')],
   [['mt-input', 'mt-script', 'mt-bhs'], () => isFresh('mt-results')],
   [['tm-input'], () => isFresh('tm-results')],
-  [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-font'], dropExportQuestions]
+  [['tm-input', 'tm-title', 'tm-deva', 'tm-sidd', 'tm-join', 'tm-font'], dropExportQuestions]
 ]) {
   for (const id of ids) for (const type of ['input', 'change']) document.getElementById(id).addEventListener(type, drop);
 }
@@ -1041,6 +1046,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 text = str(payload.get("text", ""))
                 source = str(payload.get("source", "iast"))
                 sign = _parse_bool(payload.get("prepend_siddham_sign"), False)
+                join = _parse_bool(payload.get("join_spaces"), False)
                 if source in ROMAN_SCHEMES:
                     text = normalize_roman_width(text)
                 result: dict[str, object] = {
@@ -1049,6 +1055,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         source,
                         target,
                         prepend_siddham_sign=(sign and target == "siddham"),
+                        join_spaces=join,
                     )
                     for target in SUPPORTED_SCRIPTS
                 }
@@ -1137,6 +1144,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 title = str(payload.get("title", "梵汉佛典对勘译稿"))
                 auto_deva = _parse_bool(payload.get("auto_devanagari"), True)
                 auto_sidd = _parse_bool(payload.get("auto_siddham"), True)
+                join = _parse_bool(payload.get("join_spaces"), False)
                 fmt = str(payload.get("format", "docx")).lower()
                 if fmt not in ("docx", "html"):
                     raise ValueError(f"Unsupported export format '{fmt}' (expected 'docx' or 'html').")
@@ -1148,6 +1156,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                             title=title,
                             auto_devanagari=auto_deva,
                             auto_siddham=auto_sidd,
+                            join_spaces=join,
                         )
                         ctype = "text/html; charset=utf-8"
                     else:
@@ -1158,6 +1167,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                             auto_devanagari=auto_deva,
                             auto_siddham=auto_sidd,
                             devanagari_font=str(payload.get("devanagari_font") or FONT_DEVA),
+                            join_spaces=join,
                         )
                         ctype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     blob = out_file.read_bytes()

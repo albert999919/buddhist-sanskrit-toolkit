@@ -84,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_conv.add_argument("-t", "--target", choices=SUPPORTED_SCRIPTS, default="siddham", help="Target script.")
     p_conv.add_argument("--siddham-sign", action="store_true", help="Prepend Siddham invocation sign (U+115C1).")
     p_conv.add_argument("--strip-siddham-sign", action="store_true", help="Strip Siddham invocation sign on input.")
+    p_conv.add_argument("--join-spaces", action="store_true", help="In Siddham, write a word-final consonant in one akṣara with the next word (bhagavat uṣṇīṣa: tu). Spaces after vowels, ṃ and ḥ stay; no sandhi is applied.")
     p_conv.add_argument("-o", "--output", help="Write converted result to file.")
 
     # 2. lint
@@ -133,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--no-devanagari", action="store_true", help="Do not auto-generate Devanāgarī track.")
     p_exp.add_argument("--no-siddham", action="store_true", help="Do not auto-generate Siddham track.")
     p_exp.add_argument("--siddham-sign", action="store_true", help="Prepend Siddham sign U+115C1 on first line.")
+    p_exp.add_argument("--join-spaces", action="store_true", help="In Siddham, write a word-final consonant in one akṣara with the next word (bhagavat uṣṇīṣa: tu). Spaces after vowels, ṃ and ḥ stay; no sandhi is applied.")
     p_exp.add_argument(
         "--deva-font",
         default=FONT_DEVA,
@@ -164,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.target,
                 prepend_siddham_sign=args.siddham_sign,
                 strip_siddham_sign=args.strip_siddham_sign,
+                join_spaces=args.join_spaces,
             )
             if args.output:
                 Path(args.output).write_bytes(res.encode("utf-8"))
@@ -333,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
                     auto_devanagari=not args.no_devanagari,
                     auto_siddham=not args.no_siddham,
                     prepend_siddham_sign=args.siddham_sign,
+                    join_spaces=args.join_spaces,
                 )
             else:
                 export_docx(
@@ -343,6 +347,7 @@ def main(argv: list[str] | None = None) -> int:
                     auto_siddham=not args.no_siddham,
                     prepend_siddham_sign=args.siddham_sign,
                     devanagari_font=args.deva_font,
+                    join_spaces=args.join_spaces,
                 )
             print(f"Exported collation document to {out_path}")
             return 0

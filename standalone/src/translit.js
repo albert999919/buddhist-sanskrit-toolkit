@@ -1085,8 +1085,36 @@
     return out.join("");
   }
 
+  // The spaces a writer leaves between words: the ASCII space, the no-break space, and the full-width space of a Chinese IME
+  const WORD_SPACES = new Set([" ", "\u00a0", "\u3000"]);
+
+  /**
+   * Drop the spaces between a word that ends in a consonant and the letter that begins the next word.
+   *
+   * A manuscript writes `bhagavat uṣṇīṣa` with `t` and `u` in one akṣara, `tu`, and `sphur jvala` with the conjunct
+   * `rjva`; a word-final consonant never stands alone under a virāma there. Only this is joined: spaces after a vowel,
+   * anusvāra or visarga stay, and so do line breaks, daṇḍas, digits, other punctuation and protected spans, since none
+   * of them is a letter to join to. No sandhi is applied: `sarva artha` keeps its space and both of its `a`.
+   */
+  function joinAcrossSpaces(tokens) {
+    const out = [];
+    let i = 0;
+    const n = tokens.length;
+    while (i < n) {
+      const tok = tokens[i];
+      out.push(tok);
+      i += 1;
+      if (tok.kind !== "cons") continue;
+      let j = i;
+      while (j < n && tokens[j].kind === "other" && WORD_SPACES.has(tokens[j].value)) j += 1;
+      if (j > i && j < n && (tokens[j].kind === "cons" || tokens[j].kind === "vowel")) i = j;
+    }
+    return out;
+  }
+
+  /** `joinSpaces` applies to Siddham only: see `joinAcrossSpaces`. */
   function renderTokens(tokens, targetScript, options = {}) {
-    const { prependSiddhamSign = false } = options;
+    const { prependSiddhamSign = false, joinSpaces = false } = options;
     const script = String(targetScript || "")
       .toLowerCase()
       .trim();
@@ -1156,7 +1184,7 @@
       });
     }
 
-    const rendered = renderAbugida(tokens, {
+    const rendered = renderAbugida(joinSpaces ? joinAcrossSpaces(tokens) : tokens, {
       virama: SIDD_VIRAMA,
       indepVowels: SIDD_INDEP_VOWELS,
       vowelSigns: SIDD_VOWEL_SIGNS,
@@ -1172,28 +1200,38 @@
     return rendered;
   }
 
+  const isSiddham = (script) => String(script || "").toLowerCase().trim() === "siddham";
+
+  /**
+   * `joinSpaces` writes a word-final consonant in one akṣara with the next word (`joinAcrossSpaces`). It changes Siddham
+   * output only, and leaves text that was Siddham to begin with as its writer spaced it.
+   */
   function convertScript(text, sourceScript = "iast", targetScript = "siddham", options = {}) {
     const {
       prependSiddhamSign = false,
       stripSiddhamSign = false,
       preserveProtected = true,
+      joinSpaces = false,
     } = options;
     const tokens = tokenize(text, sourceScript, {
       preserveProtected,
       stripSiddhamSign,
     });
-    return renderTokens(tokens, targetScript, { prependSiddhamSign });
+    return renderTokens(tokens, targetScript, {
+      prependSiddhamSign,
+      joinSpaces: joinSpaces && !isSiddham(sourceScript),
+    });
   }
 
   function convertAll(text, sourceScript = "iast", options = {}) {
-    const { prependSiddhamSign = false, preserveProtected = true } = options;
-    const stripSign = String(sourceScript || "").toLowerCase().trim() === "siddham";
+    const { prependSiddhamSign = false, preserveProtected = true, joinSpaces = false } = options;
+    const stripSign = isSiddham(sourceScript);
     const tokens = tokenize(text, sourceScript, {
       preserveProtected,
       stripSiddhamSign: stripSign,
     });
     return {
-      siddham: renderTokens(tokens, "siddham", { prependSiddhamSign }),
+      siddham: renderTokens(tokens, "siddham", { prependSiddhamSign, joinSpaces: joinSpaces && !stripSign }),
       devanagari: renderTokens(tokens, "devanagari"),
       iast: renderTokens(tokens, "iast"),
       hk: renderTokens(tokens, "hk"),
@@ -1209,6 +1247,7 @@
     splitProtected,
     normalizeRomanWidth,
     tokenize,
+    joinAcrossSpaces,
     renderTokens,
     convertScript,
     convertAll,

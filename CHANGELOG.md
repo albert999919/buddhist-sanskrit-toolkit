@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.6] - 2026-12-28
+
+### Added
+- **Joining over spaces in Siddham (`translit.py`, `exporter.py`, `cli.py`, `web.py`, standalone page)**: A word-final consonant is written in one akṣara with the next word. In `bhagavat uṣṇīṣa` the `t` and `u` become `tu`; in `sphur jvala` the `r` goes into the conjunct `rjva`; no virāma is left at the end of the word. Spaces after a vowel, `ṃ` or `ḥ` stay (`oṃ ruru`). Nothing is joined over a line break, `|`, `||`, a digit, other punctuation or a protected span, and no sandhi is applied (`sarva artha` stays). Only Siddham output changes: the text typed, the other four scripts, and text that is Siddham already are left alone. The no-break space and the full-width space count as spaces, a tab does not.
+  - The workbench (pages 1 and 4) and the standalone page (both pages) have a box 「空格处自动连写」, ticked by default. Unticked, the result is that of 0.1.5. Pictures, the copy for Word and the exported Word files follow the box.
+  - `convert_script`, `render_tokens`, `parse_collation_text`, `export_docx` and `export_html` take `join_spaces`, `bst convert` and `bst export` take `--join-spaces`, and `/api/translit` and `/api/export` take `join_spaces`. All default to off, so existing calls give the same output as before.
+  - Known consequences, also listed in the README: converted back to IAST, joined Siddham does not return the spaces (`bhagavatuṣṇīṣa`), and a final stop joined to `h` reads back as an aspirate (`tat hūṃ` gives `tathūṃ`); a seed syllable written alone after a word that ends in a consonant is joined to it (`buddhānām a vi ra`: `ma`).
+- **The standalone page from a web address (standalone page)**: The same file can be put on a web server as it is. Opened from an address, the heading no longer speaks of double-clicking a file, and the note shown when the page cannot start also says how to leave an in-app browser. On phones the text boxes no longer capitalise the first letter, which Harvard-Kyoto input depends on, and fields are 16px so that iOS does not zoom in. Inside WeChat, where a page cannot save files, the picture preview can be saved by a long press and the notices after a download name the way out. Phone browsers and WeChat have not been tried on real devices; this was checked in desktop Chrome at phone width and with the WeChat browser name.
+
+### Changed
+- **Version named on the standalone page**: The page says which version of the Python package its rules are compared with, and the parity test fails if that is not the current one.
+
+### Tests
+- Unit tests for the examples above in `tests/`, page rules in `standalone/tests/test_modules.js`, and in `test_dual_engine_parity.py` every case that has a space is converted again with joining, together with 4,000 phrases made for it, from and into all five scripts, and 300 lectures: both engines agree, and only Siddham output made from another script differs from the plain conversion.
+
+The standalone page is edition 第三版 and contains everything above that names it.
+
 ## [0.1.5] - 2026-12-16
 
 ### Fixed

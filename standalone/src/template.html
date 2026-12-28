@@ -5,7 +5,7 @@
 <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
 <meta name="renderer" content="webkit">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>梵典津梁 · 免安装双击即用版</title>
+<title>梵典津梁</title>
 <!--
   梵典津梁 (Buddhist Sanskrit Toolkit) standalone page.
   Code: MIT License. Embedded font: Noto Sans Siddham Regular 2.005, SIL Open Font License 1.1.
@@ -579,20 +579,26 @@
     color: var(--err-ink);
     font-weight: 600;
   }
+  /* Phones: iOS enlarges the whole page when a field with letters under 16px gets the focus. */
+  @media (max-width: 640px) {
+    select, input[type="text"] { font-size: 16px; max-width: 100%; }
+    label { max-width: 100%; }
+  }
 </style>
 </head>
 <body>
 <!-- Shown until the script has started; stays visible in browsers that cannot run this page. -->
 <div id="boot-warn" style="margin:12px;padding:14px 18px;border:2px solid #B42318;background:#FFF4F2;color:#7A1A10;font-size:16px;line-height:1.7;">
   <b>如果这段红字一直不消失，说明现在的浏览器打不开本页。</b><br>
-  请关掉本页，在这个文件上点右键，选「打开方式」，改用 Microsoft Edge 或 Google Chrome。<br>
+  从电脑上的文件打开的：请关掉本页，在这个文件上点右键，选「打开方式」，改用 Microsoft Edge 或 Google Chrome。<br>
+  从微信、QQ 等应用里点开网址的：请点右上角的「…」，选「在浏览器打开」。<br>
   用 360、QQ 等浏览器时，请把地址栏里的「兼容模式」换成「极速模式」。
 </div>
 <header>
   <div class="header-inner">
     <div>
-      <h1>梵典津梁 · 免安装双击即用版</h1>
-      <div class="header-sub">打梵字 · 转悉昙 · 做图片 · 排 Word 讲义。全部在本机运行，不联网。</div>
+      <h1 id="page-title">梵典津梁 · 免安装双击即用版</h1>
+      <div class="header-sub" id="page-sub">打梵字 · 转悉昙 · 做图片 · 排 Word 讲义。全部在本机运行，不联网。</div>
     </div>
     <div class="badge-group">
       <span class="status-pill ok">网页自带悉昙字体</span>
@@ -674,7 +680,7 @@
         <button type="button" class="preset-pill" onclick="BSTApp.loadPreset('hrdaya')">心经真言</button>
       </div>
 
-      <textarea id="tr-input" aria-label="梵文输入框" autocomplete="off" spellcheck="false" placeholder="在这里输入或粘贴梵文，下方随打随转"></textarea>
+      <textarea id="tr-input" aria-label="梵文输入框" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在这里输入或粘贴梵文，下方随打随转"></textarea>
 
       <div class="controls-bar">
         <label>输入方式：
@@ -689,6 +695,9 @@
         <label title="单写种子字时通常不加；整句真言或经题是否加，依所据底本。">
           <input type="checkbox" id="tr-sign" autocomplete="off"> 悉昙句首加吉祥符 (<span class="sign-glyph">𑗁</span>)
         </label>
+        <label title="前一个词以辅音收尾时，悉昙里去掉空格，与后一个字合成一字；元音、ṃ、ḥ 收尾处空格照旧。取消勾选即与旧版相同。">
+          <input type="checkbox" id="tr-join" autocomplete="off" checked> 空格处自动连写
+        </label>
         <button type="button" class="btn" onclick="BSTApp.clearInput()">清空重写</button>
       </div>
 
@@ -696,7 +705,7 @@
 
       <div class="caption-row">
         <label for="card-zh-note">题签（可不填）：</label>
-        <input type="text" id="card-zh-note" autocomplete="off" maxlength="120" placeholder="写在图片下方，也作 Word 的标题与文件名。例如：光明真言">
+        <input type="text" id="card-zh-note" autocomplete="off" enterkeyhint="done" maxlength="120" placeholder="写在图片下方，也作 Word 的标题与文件名。例如：光明真言">
       </div>
 
       <div class="siddham-hero">
@@ -804,7 +813,7 @@
         空一行就是另起一段。<code>#</code> 开头是小标题，<code>&gt;</code> 开头是校记。带变音符或 <code>||</code> 的梵文行会自动排成悉昙、天城、转写三行。
         认不出的行可以在行首标明：<code>[IAST] vajra</code>、<code>[HK] oM</code>、<code>[ZH] 汉文</code>、<code>[NOTE] 校记</code>。
       </div>
-      <textarea id="doc-input" style="min-height:220px;" aria-label="讲义输入框" autocomplete="off" spellcheck="false"># 般若波罗蜜多心经真言
+      <textarea id="doc-input" style="min-height:220px;" aria-label="讲义输入框" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"># 般若波罗蜜多心经真言
 
 namo bhagavatyai āryaprajñāpāramitāyai ||
 tadyathā gate gate pāragate pārasaṃgate bodhi svāhā ||
@@ -821,7 +830,7 @@ a vi ra hūṃ khaṃ ||
 
       <div class="controls-bar">
         <label>讲义标题：
-          <input type="text" id="doc-title" value="梵汉真言对勘讲义" autocomplete="off" style="width:210px;">
+          <input type="text" id="doc-title" value="梵汉真言对勘讲义" autocomplete="off" enterkeyhint="done" style="width:210px;">
         </label>
         <label>罗马梵文的输入方式：
           <select id="doc-roman-mode" autocomplete="off">
@@ -836,6 +845,7 @@ a vi ra hūṃ khaṃ ||
         <label><input type="checkbox" id="doc-auto-sidd" autocomplete="off" checked> 配悉昙体</label>
         <label><input type="checkbox" id="doc-auto-deva" autocomplete="off" checked> 配天城体</label>
         <label><input type="checkbox" id="doc-sign" autocomplete="off"> 首段悉昙加吉祥符 (<span class="sign-glyph">𑗁</span>)</label>
+        <label title="前一个词以辅音收尾时，悉昙里去掉空格，与后一个字合成一字；元音、ṃ、ḥ 收尾处空格照旧。取消勾选即与旧版相同。"><input type="checkbox" id="doc-join" autocomplete="off" checked> 悉昙空格处自动连写</label>
         <label title="悉昙字体装进文档里，文件约 75 KB，对方不装字体也能用 Word 查看和改稿。">
           <input type="checkbox" id="doc-embed-font" autocomplete="off" checked> <b>把悉昙字体装进文档（建议勾选）</b>
         </label>
@@ -865,7 +875,7 @@ a vi ra hūṃ khaṃ ||
     </div>
     <details class="fold-box">
       <summary>关于与许可</summary>
-      <p>梵典津梁免安装版 __BST_VERSION__。转写与排版规则承自 Python 版 v0.1.3。开源主页：<a href="https://github.com/albert999919/buddhist-sanskrit-toolkit" target="_blank" rel="noopener">github.com/albert999919/buddhist-sanskrit-toolkit</a>（点开才联网）。</p>
+      <p>梵典津梁免安装版 __BST_VERSION__。转写规则与 Python 版 v0.1.6 逐例对照。开源主页：<a href="https://github.com/albert999919/buddhist-sanskrit-toolkit" target="_blank" rel="noopener">github.com/albert999919/buddhist-sanskrit-toolkit</a>（点开才联网）。</p>
       <p><b>程序：MIT License</b></p>
       <pre>__MIT_LICENSE_TEXT__</pre>
       <p><b>内嵌字体 Noto Sans Siddham Regular 2.005：SIL Open Font License 1.1</b></p>

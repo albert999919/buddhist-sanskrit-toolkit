@@ -2,8 +2,9 @@
 
 1. Transliteration: fixed mantras and edge strings over all script pairs, the 1,904 vowel / mark syllables, the
    1,089 two-consonant clusters, 500 random phrases, and 30,000 random strings of letters, quotes and punctuation.
-   The number of cases actually run is printed.
-2. Lecture parsing and font segmentation on 600 random lectures.
+   The number of cases actually run is printed. Then every case with a space in it again with spaces joined over
+   (``join_spaces``), with 4,000 phrases of words that end in consonants, from and into all five scripts.
+2. Lecture parsing and font segmentation on 600 random lectures, and 300 lectures parsed with spaces joined over.
 3. The HK / SLP1 judgement behind the warnings of both programs, on 6,000 romanized lines.
 4. The generated .docx: well-formed parts, one font in all four slots, embedded font restored byte for byte.
 5. Character and wording boundary of every text file in this project and in a fresh build of the deliverable.
@@ -189,6 +190,32 @@ def build_random_cases(count: int = 30000) -> list[tuple[str, str, str, bool, bo
     return out
 
 
+def build_join_cases(cases: list[tuple[str, str, str, bool, bool, bool]]) -> list[tuple[str, str, str]]:
+    """(text, src, dst) to convert with spaces joined over: the cases above that have a space, and phrases made for it."""
+    rng = random.Random(28)
+    out = [(text, src, dst) for text, src, dst, *_ in cases if any(gap in text for gap in " \u00a0\u3000")]
+    words = (
+        "namo bhagavat uṣṇīṣa oṃ ruru sphur jvala tiṣṭha tat sat phaṭ svāhā hūṃ namaḥ vāk ṛṣi samyak artha a i u e ai o au "
+        "tad yathā evam mayā śrutam ekasmin samaye kḷpta ṝ | || 108 , 'pi T08n0251 `x` 吽 ॐ"
+    ).split()
+    gaps = [" ", " ", " ", "  ", "\u00a0", "\u3000", " \u00a0", "\n", "\r\n", "\t", ""]
+    for _ in range(4000):
+        iast = "".join(word + rng.choice(gaps) for word in rng.choices(words, k=rng.randint(2, 9)))
+        src = rng.choice(SUPPORTED_SCRIPTS)
+        text = iast if src == "iast" else convert_script(iast, "iast", src)
+        out += [(text, src, dst) for dst in SUPPORTED_SCRIPTS]
+    return out
+
+
+def build_join_lectures(count: int = 300) -> list[str]:
+    rng = random.Random(29)
+    lines = [
+        "# 佛顶", "namo bhagavat uṣṇīṣa", "oṃ ruru sphur jvala tiṣṭha", "tat sat |", "[IAST] phaṭ svāhā", "[HK] bhagavat uSNISa",
+        "[SIDD] 𑖝𑖝𑖿 𑖭𑖝𑖿", "[ZH] 汉文", "> 校记 tat sat", "", "", "hūṃ phaṭ oṃ", "evam mayā śrutam ekasmin samaye", "tat\u3000sat 吽",
+    ]
+    return ["\n".join(rng.choices(lines, k=rng.randint(1, 10))) for _ in range(count)]
+
+
 def build_lectures(count: int = 600) -> list[str]:
     rng = random.Random(11)
     lines = [
@@ -280,7 +307,15 @@ def python_readings(line: str) -> list:
     return found
 
 
-def run_node_batch(cases: list, lectures: list[str], scheme_lines: list[str], checked: list[str], out_docx_path: Path) -> dict:
+def run_node_batch(
+    cases: list,
+    lectures: list[str],
+    scheme_lines: list[str],
+    checked: list[str],
+    out_docx_path: Path,
+    join_cases: list,
+    join_lectures: list[str],
+) -> dict:
     node_runner = f"""
 const fs = require("fs");
 const translit = require({json.dumps((PROJECT_ROOT / "src" / "translit.js").as_posix())});
@@ -296,6 +331,9 @@ async function main() {{
       preserveProtected: prot,
     }})
   );
+  const joined = payload.joinCases.map(([txt, src, dst]) => translit.convertScript(txt, src, dst, {{ joinSpaces: true }}));
+  const joinedLectures = payload.joinLectures.map((t, i) => docxExp.parseCollationText(t, {{
+    autoDevanagari: true, autoSiddham: true, prependSiddhamSign: i % 2 === 1, joinSpaces: true }}));
 
   // Also test segmentByScript & parseCollationText & buildDocxBytes with embedded TTF
   const ttfB64 = fs.readFileSync({json.dumps(TTF_PATH.as_posix())}).toString("base64");
@@ -345,13 +383,16 @@ async function main() {{
     }};
   }});
   const patterns = [check.COMMON_WORD_PARTS, check.HEAD_WORDS, check.ENGLISH_WORDS];
-  process.stdout.write(JSON.stringify({{ results, segSample, parsedBlocks, lectures, segs, readings, checked, patterns }}));
+  process.stdout.write(JSON.stringify({{ results, joined, joinedLectures, segSample, parsedBlocks, lectures, segs, readings, checked, patterns }}));
 }}
 main().catch((e) => {{ console.error(e); process.exit(1); }});
 """
     proc = subprocess.run(
         ["node", "-e", node_runner],
-        input=json.dumps({"cases": cases, "lectures": lectures, "schemeLines": scheme_lines, "checked": checked, "outDocx": out_docx_path.as_posix()}),
+        input=json.dumps({
+            "cases": cases, "lectures": lectures, "schemeLines": scheme_lines, "checked": checked, "outDocx": out_docx_path.as_posix(),
+            "joinCases": join_cases, "joinLectures": join_lectures,
+        }),
         text=True,
         encoding="utf-8",
         capture_output=True,
@@ -450,6 +491,8 @@ def verify_codepoint_and_term_boundaries(dist_dir: Path) -> None:
 
 def main() -> None:
     cases = build_cases() + build_random_cases()
+    join_cases = build_join_cases(cases)
+    join_lectures = build_join_lectures()
     lectures = build_lectures()
     scheme_lines = build_scheme_lines()
     checked = build_checked_lectures(scheme_lines)
@@ -457,7 +500,7 @@ def main() -> None:
 
     tmp_docx = HERE / "_tmp_parity_check.docx"
     try:
-        node_out = run_node_batch(cases, lectures + checked, scheme_lines, checked, tmp_docx)
+        node_out = run_node_batch(cases, lectures + checked, scheme_lines, checked, tmp_docx, join_cases, join_lectures)
         js_results = node_out["results"]
         assert len(js_results) == len(cases)
 
@@ -483,6 +526,18 @@ def main() -> None:
             sys.exit(1)
 
         print(f"PASS: {len(cases):,}/{len(cases):,} transliteration cases 100% identical to Python v{PY_VERSION}!")
+
+        # The same with spaces joined over. Only Siddham made from another script may differ from the plain conversion.
+        changed = 0
+        for (txt, src, dst), js_val in zip(join_cases, node_out["joined"], strict=True):
+            py_val = convert_script(txt, src, dst, join_spaces=True)
+            assert py_val == js_val, f"Joined differs: {(txt, src, dst)!r}\n  PY={py_val!r}\n  JS={js_val!r}"
+            if py_val != convert_script(txt, src, dst):
+                assert dst == "siddham" and src != "siddham", f"Joined where nothing may change: {(txt, src, dst)!r}"
+                assert py_val.count("\n") == convert_script(txt, src, dst).count("\n"), f"Lines lost: {txt!r}"
+                changed += 1
+        assert changed > 1000, changed
+        print(f"PASS: {len(join_cases):,} cases with spaces joined over identical, {changed:,} of them changed by it, Siddham output only.")
 
         # Check segment_by_script parity
         py_segs = [
@@ -518,6 +573,19 @@ def main() -> None:
             assert js_blocks == py_blocks, f"Lecture differs: {text!r}"
             assert js_segs == [{"scriptClass": x.script_class, "text": x.text} for x in segment_by_script(text)]
         print(f"PASS: {len(lectures) + len(checked)} random lectures parsed and segmented identically.")
+
+        joined_rows = 0
+        for i, (text, js_blocks) in enumerate(zip(join_lectures, node_out["joinedLectures"], strict=True)):
+            rows = lambda **kw: [  # noqa: E731
+                {"heading": b.heading, "lines": [{"track": ln.track, "text": ln.text} for ln in b.lines]}
+                for b in parse_collation_text(text, auto_devanagari=True, auto_siddham=True, prepend_siddham_sign=i % 2 == 1, **kw)
+            ]
+            assert js_blocks == rows(join_spaces=True), f"Joined lecture differs: {text!r}"
+            for with_join, without in zip((ln for b in js_blocks for ln in b["lines"]), (ln for b in rows() for ln in b["lines"]), strict=True):
+                assert with_join == without or with_join["track"] == "siddham", f"Another row changed: {text!r}"
+                joined_rows += with_join != without
+        assert joined_rows > 300, joined_rows
+        print(f"PASS: {len(join_lectures)} lectures with spaces joined over parsed identically; {joined_rows} Siddham rows changed, no other row.")
 
         patterns = [scheme_check._COMMON_RE.pattern, scheme_check._HEAD_WORD_RE.pattern, scheme_check._ENGLISH_RE.pattern]
         assert node_out["patterns"] == patterns, "The lists of frequent words differ"
@@ -563,6 +631,8 @@ def main() -> None:
 
         with tempfile.TemporaryDirectory() as tmp:
             build.check(Path(tmp), build.assemble(Path(tmp)))
+            page = (Path(tmp) / build.FOLDER / build.PAGE).read_text(encoding="utf-8")
+            assert f"与 Python 版 v{PY_VERSION} 逐例对照。" in page, "The page names another Python version than the one it was compared with"
             verify_codepoint_and_term_boundaries(Path(tmp))
         print("PASS: Code-point & terminology boundary scan clean (0 violations).")
     finally:

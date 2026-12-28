@@ -949,17 +949,19 @@
   /**
    * convertAll for the page: same engine, with HK / SLP1 input read by `readLines`. Empty lines at the start are
    * dropped, and the opening sign goes before the first Siddham letter, so that a Chinese title does not take it.
+   * `options.joinSpaces` joins a word-final consonant to the next word in the Siddham output (`T.joinAcrossSpaces`).
    */
   function convertForPage(rawText, source, options) {
+    const engine = { joinSpaces: Boolean(options && options.joinSpaces) };
     let res;
     if (source === "hk" || source === "slp1") {
       const lines = readLines(T.normalizeRomanWidth(rawText).replace(RE_LEADING_BLANK, ""), source);
-      const parts = lines.map((l) => T.convertAll(l.text, l.source, {}));
+      const parts = lines.map((l) => T.convertAll(l.text, l.source, engine));
       res = {};
       for (const script of T.SUPPORTED_SCRIPTS) res[script] = parts.map((r, i) => r[script] + lines[i].sep).join("");
     } else {
       const text = source === "iast" ? T.normalizeRomanWidth(rawText) : String(rawText);
-      res = T.convertAll(text.replace(source === "siddham" ? RE_LEADING_BLANK_OR_SIGN : RE_LEADING_BLANK, ""), source, {});
+      res = T.convertAll(text.replace(source === "siddham" ? RE_LEADING_BLANK_OR_SIGN : RE_LEADING_BLANK, ""), source, engine);
     }
     if (options && options.prependSiddhamSign && !res.siddham.includes(T.SIDDHAM_SIGN_INVOCATION)) {
       res.siddham = res.siddham.replace(RE_FIRST_SIDDHAM, T.SIDDHAM_SIGN_INVOCATION + " $&");
