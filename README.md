@@ -17,9 +17,11 @@
 
 No Python and no internet connection needed. Viewing Siddham, making pictures and exporting Word files (the Siddham font is embedded by default) need no extra font. To paste Siddham into a Word document of your own, install the font from the ZIP first.
 
+**Or use it online**: <https://foshan-zhenhai.ai.studio/>, with nothing to download. It does what the standalone page does. Conversion runs in your browser and the Sanskrit you type is not uploaded; the site adds a guestbook at the foot of the page, and what is posted there is sent to the site.
+
 - The page covers script conversion, pictures and Word handouts. The IAST linter, meter analysis and terminology audit are in the Python package below.
 - In Siddham a word-final consonant is joined to the next word by default (the box 「空格处自动连写」): in `bhagavat uṣṇīṣa` the `t` and `u` become `tu`. Unticked, the result is that of earlier versions; see item 8 under Known Limitations.
-- Tested on Windows 11 with Chrome, Edge and Microsoft Word. Windows 10, macOS, Firefox, Safari and WPS have not been tested; phone file previews cannot run the page. The same file can also be put on a web server and opened from its address; display, saving pictures and downloads in phone browsers and in WeChat have not been tried on real devices.
+- Tested on Windows 11 with Chrome, Edge and Microsoft Word. Windows 10, macOS, Firefox, Safari and WPS have not been tested; phone file previews cannot run the page. Conversion on the online page has been tried in Chrome on a desktop computer; display, saving pictures and downloads in phone browsers and in WeChat have not been tried on real devices, and whether its address can be reached directly from mainland China has not been tested (if it cannot, use the download). The same file can also be put on a web server of your own; see [`standalone/README.md`](./standalone/README.md).
 - The "Source code" archives on the release page are for developers.
 - Source and tests of the page are in [`standalone/`](./standalone/).
 
